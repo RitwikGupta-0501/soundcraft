@@ -71,6 +71,13 @@ function chooseHeroOverlay(
     crystal_spire: 'Crystal Spire',
     sunken_arch: 'Sunken Arch',
     alpine_sanctuary: 'Alpine Sanctuary',
+    citadel: 'Hilltop Citadel',
+    monolith_ring: 'Monolith Ring',
+    radio_tower: 'Signal Tower',
+    giant_tree: 'Ancient Canopy',
+    lighthouse_fort: 'Grand Lighthouse',
+    skyline_city: 'Skyline District',
+    village: 'Harbor Village',
   };
 
   if (blueprint) {

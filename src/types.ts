@@ -30,7 +30,14 @@ export type HeroFormationKind =
   | 'volcano'
   | 'crystal_spire'
   | 'sunken_arch'
-  | 'alpine_sanctuary';
+  | 'alpine_sanctuary'
+  | 'citadel'
+  | 'monolith_ring'
+  | 'radio_tower'
+  | 'giant_tree'
+  | 'lighthouse_fort'
+  | 'skyline_city'
+  | 'village';
 
 export interface HeroFormation {
   kind: HeroFormationKind;

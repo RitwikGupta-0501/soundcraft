@@ -23,6 +23,13 @@ const VALID_HEROES: ReadonlySet<HeroFormationKind | 'none'> = new Set([
   'crystal_spire',
   'sunken_arch',
   'alpine_sanctuary',
+  'citadel',
+  'monolith_ring',
+  'radio_tower',
+  'giant_tree',
+  'lighthouse_fort',
+  'skyline_city',
+  'village',
   'none',
 ]);
 
@@ -127,7 +134,18 @@ LYRICS
 ${input.lyrics.trim() ? input.lyrics.slice(0, 2200) : '(No lyrics available — dream up the world from the title, artist vibe, and sound alone.)'}
 
 CENTERPIECE OPTIONS ("none" is completely valid for natural, understated worlds!)
-- "none", "volcano", "crystal_spire", "sunken_arch", "alpine_sanctuary"
+- "none": pure natural landscape with only landmarks
+- "volcano": sculpted caldera crater with glowing molten lava & obsidian rocks
+- "crystal_spire": translucent glowing monolith with inner core & rock socket
+- "sunken_arch": ancient coastal sea-arch with glowing hovering orb
+- "alpine_sanctuary": serene hilltop pavilion
+- "citadel": fortified stone keep with 4 turrets & warm windows (epic, rock, cinematic)
+- "monolith_ring": standing stone circle with hovering glowing rune (ambient, mystical)
+- "radio_tower": modern lattice mast with pulsing beacon (electronic, synthwave, pop)
+- "giant_tree": towering ancient tree with glowing canopy blossoms (folk, dream pop, indie)
+- "lighthouse_fort": tall coastal lighthouse with sweeping light beam (maritime, ballads)
+- "skyline_city": cluster of modern glass skyscrapers with glowing window bands (hip-hop, urban, pop, synthwave)
+- "village": cozy cluster of pitched-roof cottages with warm windows & lantern (folk, acoustic, warm nostalgic)
 
 WEATHER OPTIONS
 - "clear", "mist", "rain", "snow", "storm", "embers"
@@ -142,7 +160,7 @@ Respond ONLY with a single valid JSON object:
   "worldTitle": "2-4 evocative, original words",
   "worldSubtitle": "One vivid sentence capturing what it feels like to stand here",
   "themes": ["Theme 1", "Theme 2"],
-  "hero": "none" | "volcano" | "crystal_spire" | "sunken_arch" | "alpine_sanctuary",
+  "hero": "none" | "volcano" | "crystal_spire" | "sunken_arch" | "alpine_sanctuary" | "citadel" | "monolith_ring" | "radio_tower" | "giant_tree" | "lighthouse_fort" | "skyline_city" | "village",
   "weather": "clear" | "mist" | "rain" | "snow" | "storm" | "embers",
   "weatherTimeline": [
     { "startSec": 0, "endSec": 45, "weather": "mist", "label": "Hushed dawn" }

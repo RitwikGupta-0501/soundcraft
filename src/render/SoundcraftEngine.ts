@@ -1184,16 +1184,18 @@ export class SoundcraftEngine {
     }
     this.sunLight.intensity = 1.65 - this.currStorminess * 0.32 + this.lightningFlash * 2.4;
 
-    // Animate hero centerpiece (volcano lava glow, floating crystal/orb)
+    // Animate hero centerpiece (volcano lava, crystal spin, monolith float, lighthouse beam)
     if (this.heroVisual && this.currentWorld?.hero) {
       const heroKind = this.currentWorld.hero.kind;
       if (this.heroVisual.glowLight) {
-        const baseGlow = heroKind === 'volcano' ? 3.8 : 2.8;
-        this.heroVisual.glowLight.intensity = baseGlow + audio.bass * 4.5 + audio.beat * 3.0;
+        const baseGlow = this.heroVisual.baseGlowIntensity ?? 12;
+        this.heroVisual.glowLight.intensity = baseGlow + audio.bass * 8.0 + audio.beat * 6.0;
       }
       if (this.heroVisual.core) {
-        if (heroKind === 'crystal_spire') {
-          this.heroVisual.core.rotation.y += dt * (0.4 + audio.energy * 1.1);
+        if (heroKind === 'crystal_spire' || heroKind === 'monolith_ring') {
+          this.heroVisual.core.rotation.y += dt * (0.45 + audio.energy * 1.15);
+        } else if (heroKind === 'lighthouse_fort') {
+          this.heroVisual.core.rotation.y += dt * 0.9;
         } else if (heroKind === 'volcano') {
           this.heroVisual.core.scale.setScalar(1 + audio.bass * 0.08);
         } else if (heroKind === 'sunken_arch') {
