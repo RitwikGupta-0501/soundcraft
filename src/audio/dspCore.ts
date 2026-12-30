@@ -269,24 +269,41 @@ export function runDSPAnalysis(payload: DSPAnalysisPayload): DSPResult {
     onsetEnergy += onset[i];
   }
 
+  const calcAutocorr = (lag: number): number => {
+    let s = 0;
+    for (let i = 0; i < envLen - lag; i++) {
+      s += onset[i] * onset[i + lag];
+    }
+    return s;
+  };
+
   let bestLag = Math.round((envRate * 60) / 110);
   let bestScore = -1;
+  let bestRawScore = 0;
   const minLag = Math.max(1, Math.round((envRate * 60) / 170));
   const maxLag = Math.min(envLen - 2, Math.round((envRate * 60) / 68));
   for (let lag = minLag; lag <= maxLag; lag++) {
-    let score = 0;
-    for (let i = 0; i < envLen - lag; i++) {
-      score += onset[i] * onset[i + lag];
-    }
+    const score = calcAutocorr(lag);
     // Gentle prior toward 90-135 BPM to reduce octave errors
     const candidateBpm = (envRate * 60) / lag;
     const prior = 1 - Math.min(0.18, Math.abs(candidateBpm - 112) / 400);
     if (score * prior > bestScore) {
       bestScore = score * prior;
+      bestRawScore = score;
       bestLag = lag;
     }
   }
-  const bpm = Math.round(Math.max(66, Math.min(172, (envRate * 60) / Math.max(1, bestLag))));
+
+  // Octave-fold check: prevent slow ballads (e.g. 76 BPM) from locking onto double-time (152 BPM)
+  let detectedBpm = (envRate * 60) / Math.max(1, bestLag);
+  const doubleLag = bestLag * 2;
+  if (detectedBpm > 132 && doubleLag < envLen - 2) {
+    const halfTempoScore = calcAutocorr(doubleLag);
+    if (halfTempoScore >= bestRawScore * 0.85) {
+      detectedBpm = detectedBpm / 2;
+    }
+  }
+  const bpm = Math.round(Math.max(66, Math.min(172, detectedBpm)));
 
   // Key estimation
   let bestKeyIdx = 0;
