@@ -234,7 +234,9 @@ export function runDSPAnalysis(payload: DSPAnalysisPayload): DSPResult {
   const avg = (fn: (s: TimelineSample) => number) =>
     timeline.reduce((acc, s) => acc + fn(s), 0) / Math.max(1, timeline.length);
 
-  const energy = clamp01(maxEnergy * 2.15 * (0.45 + 0.55 * avg((s) => s.energy)));
+  // Use true average RMS (not peak) so mastered tracks don't all saturate near 1.0
+  const avgRawRms = rawTimeline.reduce((acc, s) => acc + s.energy, 0) / Math.max(1, rawTimeline.length);
+  const energy = clamp01((avgRawRms - 0.04) / 0.34);
   const bass = avg((s) => s.bass);
   const mid = avg((s) => s.mid);
   const treble = avg((s) => s.treble);

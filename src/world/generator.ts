@@ -98,32 +98,34 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
   const weather = selectWeather(dna);
 
   // Pure noise parameters driven directly by song DNA
-  const frequency = 1.9 + dna.arousal * 1.45 + Math.max(0, dna.bpm - 75) / 150;
+  const frequency = 1.6 + dna.arousal * 1.8 + Math.max(0, dna.bpm - 75) / 140;
   const octaves = Math.max(4, Math.min(7, Math.round(4 + dna.grit * 2.4 + dna.arousal * 0.8)));
-  const persistence = 0.44 + dna.grit * 0.14;
-  const ridgeWeight = 0.18 + dna.energy * 0.34 + dna.grit * 0.28;
-  const domainWarp = 0.18 + dna.danceability * 0.28 + dna.brightness * 0.12;
-  const redistribution = 0.85 + (1 - dna.energy) * 0.55; // lower = fuller continents, higher = sharper peaks
-  const seaLevel = 0.31 + (0.5 - dna.energy) * 0.12;
+  const persistence = 0.45 + dna.grit * 0.16;
+  const ridgeWeight = 0.22 + dna.energy * 0.34 + dna.grit * 0.28;
+  const domainWarp = 0.26 + dna.danceability * 0.34 + dna.brightness * 0.16;
+  const redistribution = 0.9 + (1 - dna.energy) * 0.65;
+  const seaLevel = 0.33 + (0.5 - dna.energy) * 0.14;
   const elevationScale = 0.95 + dna.energy * 0.78 + dna.arousal * 0.38;
 
-  // Offset noise sampling window uniquely per song
-  const offsetX = (rand() - 0.5) * 40;
-  const offsetZ = (rand() - 0.5) * 40;
+  // Wide unique noise window per song
+  const offsetX = (rand() - 0.5) * 180;
+  const offsetZ = (rand() - 0.5) * 180;
 
   const isVolcanicMood = dna.arousal > 0.58 && dna.valence < 0.5;
   const biomeCounts = new Uint32Array(BIOME_LABELS.length);
 
+  // Pass 1: Sample raw domain-warped Simplex fBm + ridged multifractal
+  const rawNoise = new Float32Array(resolution * resolution);
+  let minRaw = Infinity;
+  let maxRaw = -Infinity;
+
   for (let gz = 0; gz < resolution; gz++) {
     const vz = gz / (resolution - 1);
-    const nz = vz - 0.5;
     for (let gx = 0; gx < resolution; gx++) {
       const vx = gx / (resolution - 1);
-      const nx = vx - 0.5;
 
-      // Domain-warped 2D Simplex coordinates for organic swirling coastlines
-      const wx = (warpNoiseX.fbm(vx * 2.4 + offsetX, vz * 2.4 + offsetZ, 3) - 0.5) * domainWarp;
-      const wz = (warpNoiseZ.fbm(vx * 2.4 + offsetX, vz * 2.4 + offsetZ, 3) - 0.5) * domainWarp;
+      const wx = (warpNoiseX.fbm(vx * 2.2 + offsetX, vz * 2.2 + offsetZ, 3) - 0.5) * domainWarp;
+      const wz = (warpNoiseZ.fbm(vx * 2.2 + offsetX, vz * 2.2 + offsetZ, 3) - 0.5) * domainWarp;
 
       const sx = (vx + wx) * frequency + offsetX;
       const sz = (vz + wz) * frequency + offsetZ;
@@ -131,17 +133,32 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
       const base = elevNoise.fbm(sx, sz, octaves, 2.04, persistence);
       const ridge = ridgeNoise.ridgedFbm(sx * 1.15, sz * 1.15, Math.max(3, octaves - 1), 2.08, persistence);
 
-      const blended = base * (1 - ridgeWeight) + ridge * ridgeWeight;
-      const redistributed = Math.pow(Math.max(0, blended), redistribution);
-
-      // Gentle circular edge falloff so oceans always frame the world naturally
-      const edgeDist = Math.hypot(nx, nz) * 2.0;
-      const mask = 1 - Math.pow(Math.min(1, edgeDist), 2.6);
-
-      const h = Math.max(0, Math.min(1, redistributed * (0.35 + 0.92 * mask) + (mask * 0.14 - 0.08)));
-
+      const val = base * (1 - ridgeWeight) + ridge * ridgeWeight;
       const idx = gz * resolution + gx;
-      heights[idx] = h;
+      rawNoise[idx] = val;
+      if (val < minRaw) minRaw = val;
+      if (val > maxRaw) maxRaw = val;
+    }
+  }
+
+  // Pass 2: Min-max normalize noise to FULL [0..1] range (fixes CLT pancake bug!)
+  // then apply a gentle border falloff only near the very outer rim.
+  const rawSpan = Math.max(0.0001, maxRaw - minRaw);
+  for (let gz = 0; gz < resolution; gz++) {
+    const vz = gz / (resolution - 1);
+    const nz = vz - 0.5;
+    for (let gx = 0; gx < resolution; gx++) {
+      const vx = gx / (resolution - 1);
+      const nx = vx - 0.5;
+      const idx = gz * resolution + gx;
+
+      const norm = (rawNoise[idx] - minRaw) / rawSpan;
+      const shaped = Math.pow(Math.max(0, norm), redistribution);
+
+      // Gentle outer ocean frame only past 62% radius so coastlines stay 100% organic
+      const edgeDist = Math.hypot(nx, nz) * 2.0; // 0 center -> 1 edge
+      const edgeFade = edgeDist < 0.62 ? 1.0 : Math.max(0, 1 - Math.pow((edgeDist - 0.62) / 0.38, 1.8));
+      heights[idx] = Math.max(0, Math.min(1, shaped * edgeFade));
     }
   }
 
