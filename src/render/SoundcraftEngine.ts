@@ -485,7 +485,7 @@ export class SoundcraftEngine {
         const tPos = tubeGeo.attributes.position as THREE.BufferAttribute;
         const tCol = new Float32Array(tPos.count * 3);
         const hotCol = new THREE.Color('#ff5a1f');
-        const coolCol = new THREE.Color('#67e8f9');
+        const coolCol = new THREE.Color(p.shallowWater).lerp(new THREE.Color('#ffffff'), 0.14);
         const cTmp = new THREE.Color();
 
         for (let i = 0; i < tPos.count; i++) {

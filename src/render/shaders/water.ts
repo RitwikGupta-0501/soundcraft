@@ -50,5 +50,8 @@ export const WATER_FRAGMENT_SHADER = /* glsl */ `
 
     col += vec3(0.85, 0.95, 1.0) * glint;
     gl_FragColor = vec4(col, 0.94);
+
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
