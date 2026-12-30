@@ -115,36 +115,38 @@ export function generateTerrain(dna: AudioDNA, resolution = 144): TerrainField {
   // True musical intensity (avoids penalizing dynamic 1980s rock/metal masters vs loudness-war pop)
   const intensity = dna.arousal * 0.55 + dna.grit * 0.25 + dna.energy * 0.2;
 
-  // Bold song-driven continentalness: calm = wide oceans/beaches, intense = big continents
-  const contBias = (intensity - 0.45) * 0.28;
+  // Bold song-driven continentalness: calm = wide oceans/beaches, intense = broad mountain continents
+  const contBias = (intensity - 0.42) * 0.28;
+  const inlandLift = Math.max(0, intensity - 0.35) * 0.22;
   const contSpline: ReadonlyArray<[number, number]> = [
     [0.0, 0.04],
-    [0.24 - contBias, 0.16],  // deep ocean basin
-    [0.34 - contBias, 0.31],  // shallow coastal shelf
-    [0.44 - contBias, 0.36],  // wide sandy beach!
-    [0.58 - contBias, 0.41],  // broad flat coastal plain
-    [0.72, 0.48],             // gentle inland meadow/forest plains
-    [0.84, 0.68],             // continental foothills
-    [1.0, 0.86],              // high interior ridge
+    [Math.max(0.08, 0.22 - contBias), 0.16],  // deep ocean basin
+    [Math.max(0.14, 0.32 - contBias), 0.31],  // shallow coastal shelf
+    [Math.max(0.2, 0.42 - contBias), 0.36],   // sandy beach
+    [Math.max(0.28, 0.54 - contBias), 0.42 + inlandLift * 0.45], // coastal plain / foothills
+    [0.7, 0.5 + inlandLift * 0.75],           // inland plains / highlands
+    [0.84, 0.72 + inlandLift * 0.4],          // steep mountain belt
+    [1.0, 0.92],                              // high continental spine
   ];
 
-  // Bold erosion multiplier: calm songs stay silky & rolling; gritty/rock tracks soar!
-  const sharpBoost = 0.38 + intensity * 1.1 + dna.grit * 0.45;
+  // Intensity shifts HOW MUCH of the map allows mountains (calm = mostly flat, intense = dramatic ranges!)
+  const flatThreshold = Math.min(0.85, 0.36 + intensity * 0.45);
+  const sharpBoost = 0.42 + intensity * 1.15 + dna.grit * 0.35;
   const erosionSpline: ReadonlyArray<[number, number]> = [
     [0.0, 1.35 * sharpBoost],
-    [0.24, 0.88 * sharpBoost],
-    [0.42, 0.32 * Math.max(0.5, sharpBoost * 0.7)],
-    [0.64, 0.12],
-    [1.0, 0.03],
+    [flatThreshold * 0.55, 0.95 * sharpBoost],
+    [flatThreshold, 0.48 * Math.max(0.6, sharpBoost * 0.75)],
+    [Math.min(0.95, flatThreshold + 0.18), 0.16],
+    [1.0, 0.04],
   ];
 
-  // Peaks & Valleys offset: calmer troughs, tall peaks only where erosion allows
+  // Peaks & Valleys offset: calmer troughs, strong rising spines starting earlier
   const pvSpline: ReadonlyArray<[number, number]> = [
-    [0.0, -0.11],  // gentle valley / gorge
-    [0.32, -0.02],
-    [0.56, 0.0],   // quiet plain band
-    [0.78, 0.16],
-    [1.0, 0.42],   // dramatic mountain spine
+    [0.0, -0.11],  // valley / gorge
+    [0.24, -0.02],
+    [0.42, 0.02],  // quiet plain band
+    [0.68, 0.22],
+    [1.0, 0.48],   // towering mountain spine
   ];
 
   const heights = new Float32Array(resolution * resolution);
@@ -156,11 +158,10 @@ export function generateTerrain(dna: AudioDNA, resolution = 144): TerrainField {
     const eMult = evalSpline(eroArr[i], erosionSpline);
     const pv = evalSpline(pvArr[i], pvSpline);
 
-    // Keep coastal shelves & beaches gentle before ramping into inland peaks
-    const landMask = Math.max(0, Math.min(1, (c - 0.36) / 0.24));
+    // Ramp full mountain relief in cleanly past the sandy beach
+    const landMask = Math.max(0, Math.min(1, (c - 0.36) / 0.12));
     const baseH = c + pv * eMult * landMask;
-    // Blend in the organic massif lifted by the song's real chorus/drop peaks
-    const h = Math.max(0, Math.min(1, baseH + massifArr[i] * (0.35 + landMask * 0.65)));
+    const h = Math.max(0, Math.min(1, baseH + massifArr[i] * (0.4 + landMask * 0.6)));
     heights[i] = h;
   }
 
