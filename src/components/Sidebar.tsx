@@ -1,5 +1,5 @@
-import { Sparkles, Upload, X } from 'lucide-react';
-import { AnalysisLevel, AudioDNA, L3Config, WorldMap } from '../types';
+import { Search, Sparkles, Upload, X } from 'lucide-react';
+import { AnalysisLevel, AudioDNA, L3Config, LyricsLookupStatus, WorldMap } from '../types';
 import { StatBox } from './ui/StatBox';
 import { TagList } from './ui/TagList';
 
@@ -9,12 +9,22 @@ interface SidebarProps {
   activeDNA: AudioDNA | null;
   currentWorld: WorldMap | null;
   l3Config: L3Config;
+  lyricsStatus: LyricsLookupStatus;
   hasAudio: boolean;
   onToggleOpen: (open: boolean) => void;
   onUploadFile: (file: File) => void;
   onL3ConfigChange: (next: L3Config) => void;
+  onFetchLyrics: () => void;
   onRefreshL3: () => void;
 }
+
+const LYRICS_STATUS_LABEL: Record<LyricsLookupStatus, string> = {
+  idle: '',
+  searching: 'Searching LRCLIB...',
+  found: 'Synced/plain lyrics loaded',
+  'not-found': 'No match on LRCLIB — paste manually',
+  error: 'LRCLIB request failed',
+};
 
 export function Sidebar({
   open,
@@ -22,10 +32,12 @@ export function Sidebar({
   activeDNA,
   currentWorld,
   l3Config,
+  lyricsStatus,
   hasAudio,
   onToggleOpen,
   onUploadFile,
   onL3ConfigChange,
+  onFetchLyrics,
   onRefreshL3,
 }: SidebarProps) {
   if (!open) {
@@ -108,19 +120,58 @@ export function Sidebar({
         </div>
       )}
 
-      {/* L3 Lyrics & Optional LLM */}
+      {/* L3 Lyrics (LRCLIB) & Optional LLM */}
       <div className="glass-card panel-section">
         <div className="section-label">
-          <span>L3 Lyrics & Optional LLM</span>
+          <span>L3 Lyrics (LRCLIB)</span>
           <Sparkles size={12} color="#38bdf8" />
         </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+          <input
+            className="text-input"
+            placeholder="Artist"
+            value={l3Config.artist}
+            onChange={(e) => onL3ConfigChange({ ...l3Config, artist: e.target.value })}
+          />
+          <input
+            className="text-input"
+            placeholder="Track title"
+            value={l3Config.track}
+            onChange={(e) => onL3ConfigChange({ ...l3Config, track: e.target.value })}
+          />
+        </div>
+
+        <button
+          type="button"
+          className="icon-btn"
+          style={{ justifyContent: 'center' }}
+          disabled={lyricsStatus === 'searching' || !l3Config.track.trim()}
+          onClick={onFetchLyrics}
+        >
+          <Search size={12} /> {lyricsStatus === 'searching' ? 'Fetching...' : 'Fetch Lyrics (LRCLIB)'}
+        </button>
+
+        {lyricsStatus !== 'idle' && (
+          <div
+            className="demo-meta"
+            style={{
+              textAlign: 'center',
+              color: lyricsStatus === 'found' ? '#86efac' : lyricsStatus === 'error' ? '#fca5a5' : '#9aa7b8',
+            }}
+          >
+            {LYRICS_STATUS_LABEL[lyricsStatus]}
+          </div>
+        )}
+
         <textarea
           className="lyrics-input"
           rows={4}
-          placeholder="Paste lyrics to shape names, themes & lore..."
+          placeholder="Paste or fetch lyrics to shape names, themes & lore..."
           value={l3Config.lyrics}
           onChange={(e) => onL3ConfigChange({ ...l3Config, lyrics: e.target.value })}
         />
+
         <input
           className="text-input"
           placeholder="Optional OpenAI-compat URL (e.g. Ollama)"

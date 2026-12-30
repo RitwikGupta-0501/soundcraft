@@ -12,8 +12,8 @@ interface CompareDrawerProps {
 
 const LEVEL_NAMES: Record<AnalysisLevel, string> = {
   1: 'DSP',
-  2: 'MIR Heuristics',
-  3: 'Lyrics + LLM',
+  2: 'Essentia MIR',
+  3: 'LRCLIB + LLM',
 };
 
 export function CompareDrawer({
@@ -51,6 +51,17 @@ export function CompareDrawer({
               </span>
               <span className="compare-ms">{d.analysisMs} ms</span>
             </div>
+            {lvl === 2 && d.l2Backend && (
+              <div
+                style={{
+                  fontSize: 10,
+                  marginBottom: 4,
+                  color: d.l2Backend === 'essentia-wasm' ? '#86efac' : '#fde68a',
+                }}
+              >
+                Backend: {d.l2Backend}
+              </div>
+            )}
             <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 3 }}>{d.worldTitle}</div>
             <div style={{ fontSize: 11, color: '#9aa7b8', marginBottom: 6 }}>
               {d.mood} · {d.bpm} BPM · {d.key}

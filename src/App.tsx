@@ -2,12 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 import { CompareDrawer } from './components/CompareDrawer';
 import { LandmarkPins } from './components/LandmarkPins';
+import { MapOverlays } from './components/MapOverlays';
 import { PlayerBar } from './components/PlayerBar';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { useSongAnalysis } from './hooks/useSongAnalysis';
-import { ProjectedLandmark, SoundcraftEngine } from './render/SoundcraftEngine';
+import { ProjectedLandmark, ProjectedRegion, SoundcraftEngine } from './render/SoundcraftEngine';
 import { QualityMode, ViewMode, WorldMap } from './types';
 
 export function App() {
@@ -17,9 +18,11 @@ export function App() {
   const [viewMode, setViewMode] = useState<ViewMode>('2.5d');
   const [quality, setQuality] = useState<QualityMode>('high');
   const [fps, setFps] = useState<number>(60);
+  const [azimuthRad, setAzimuthRad] = useState<number>(Math.PI * 0.25);
   const [showCompare, setShowCompare] = useState(false);
   const [showSidebar, setShowSidebar] = useState(true);
   const [projectedLandmarks, setProjectedLandmarks] = useState<ProjectedLandmark[]>([]);
+  const [projectedRegions, setProjectedRegions] = useState<ProjectedRegion[]>([]);
 
   const player = useAudioPlayer();
 
@@ -41,6 +44,8 @@ export function App() {
     const engine = new SoundcraftEngine(host, player.getLiveFrame, {
       onFPS: setFps,
       onLandmarksProjected: setProjectedLandmarks,
+      onRegionsProjected: setProjectedRegions,
+      onAzimuthChange: setAzimuthRad,
     });
     engineRef.current = engine;
 
@@ -86,6 +91,12 @@ export function App() {
       onDrop={handleDrop}
     >
       <div ref={canvasHostRef} className="canvas-host" />
+
+      <MapOverlays
+        regions={projectedRegions}
+        azimuthRad={azimuthRad}
+        hasAudio={hasAudio}
+      />
 
       {hasAudio && (
         <LandmarkPins
@@ -140,10 +151,12 @@ export function App() {
         activeDNA={analysis.activeDNA}
         currentWorld={analysis.currentWorld}
         l3Config={analysis.l3Config}
+        lyricsStatus={analysis.lyricsStatus}
         hasAudio={hasAudio}
         onToggleOpen={setShowSidebar}
         onUploadFile={(file) => void analysis.uploadFile(file)}
         onL3ConfigChange={analysis.setL3Config}
+        onFetchLyrics={() => void analysis.lookupLyrics(player.activeBufferRef.current, undefined, undefined, undefined, true)}
         onRefreshL3={() => void analysis.refreshL3(player.activeBufferRef.current)}
       />
 
