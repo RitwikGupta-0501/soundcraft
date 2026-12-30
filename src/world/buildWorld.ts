@@ -208,35 +208,36 @@ export function buildWorldFromSpec(
   normalize01(pvArr);
 
   // Pass 2: Evaluate Minecraft-style piecewise splines shaped by WorldSpec (E, R, biome)
+  // Calibrated so calm songs sit ~1.4-2.0u tall, mid ~2.8-3.8u, and intense ~4.6-5.8u on a 22x22 slab.
   const intensity = Math.max(0, Math.min(1, meanE * 0.6 + meanR * 0.25 + meanA * 0.15));
-  const contLift = 0.04 + meanE * 0.28;
-  const reliefScale = 0.35 + meanE * 0.65;
+  const contLift = 0.03 + meanE * 0.14;
+  const reliefScale = 0.28 + meanE * 0.42;
   const contSpline: ReadonlyArray<[number, number]> = [
     [0.0, 0.04],
-    [0.24, 0.04 + 0.08 * reliefScale + contLift * 0.2],
-    [0.42, 0.04 + 0.16 * reliefScale + contLift * 0.35],
-    [0.65, 0.04 + 0.26 * reliefScale + contLift * 0.55],
-    [0.85, 0.04 + 0.38 * reliefScale + contLift * 0.72],
-    [1.0, 0.04 + 0.48 * reliefScale + contLift * 0.85],
+    [0.24, 0.04 + 0.06 * reliefScale + contLift * 0.2],
+    [0.42, 0.04 + 0.12 * reliefScale + contLift * 0.35],
+    [0.65, 0.04 + 0.2 * reliefScale + contLift * 0.5],
+    [0.85, 0.04 + 0.29 * reliefScale + contLift * 0.65],
+    [1.0, 0.04 + 0.36 * reliefScale + contLift * 0.78],
   ];
 
-  // Low R -> mostly flat plains/rolling hills; high R -> sharp jagged ranges
-  const flatThreshold = Math.min(0.86, 0.24 + meanR * 0.5 + peakBoost);
-  const sharpBoost = (0.14 + meanR * 1.15 + peakBoost) * biomeDef.heightScale;
+  // Low R -> mostly flat plains/rolling hills; high R -> crisp mountain ridges (without giant spikes)
+  const flatThreshold = Math.min(0.82, 0.22 + meanR * 0.42 + peakBoost * 0.6);
+  const sharpBoost = (0.1 + meanR * 0.72 + peakBoost * 0.5) * biomeDef.heightScale;
   const eroSpline: ReadonlyArray<[number, number]> = [
-    [0.0, 1.1 * sharpBoost],
-    [flatThreshold * 0.5, 0.68 * sharpBoost],
-    [flatThreshold, 0.26 * sharpBoost],
-    [Math.min(0.95, flatThreshold + 0.16), 0.08 * biomeDef.heightScale],
+    [0.0, 0.95 * sharpBoost],
+    [flatThreshold * 0.5, 0.58 * sharpBoost],
+    [flatThreshold, 0.22 * sharpBoost],
+    [Math.min(0.95, flatThreshold + 0.16), 0.07 * biomeDef.heightScale],
     [1.0, 0.02 * biomeDef.heightScale],
   ];
 
   const pvSpline: ReadonlyArray<[number, number]> = [
-    [0.0, -0.07],
-    [0.26, -0.015],
-    [0.46, 0.015],
-    [0.72, 0.18 + intensity * 0.12],
-    [1.0, 0.34 + meanR * 0.32],
+    [0.0, -0.05],
+    [0.26, -0.012],
+    [0.46, 0.01],
+    [0.72, 0.12 + intensity * 0.08],
+    [1.0, 0.24 + meanR * 0.2],
   ];
 
   const h = new Float32Array(totalCells);
