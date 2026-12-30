@@ -47,6 +47,10 @@ function SoundcraftMain() {
 
   const handleSelectSearchResult = useCallback(
     async (song: SongSearchResult) => {
+      if (analysis.generationMode === 'llm-only') {
+        await analysis.generateLLMOnlyWorld(song.title, song.artist, song.fullDurationSec);
+        return;
+      }
       try {
         const buf = await fetchPreviewAudioBuffer(song.previewUrl, player.decodeArrayBuffer);
         await analysis.loadAudioBuffer(buf, song.title, song.artist, song.fullDurationSec);
@@ -165,8 +169,10 @@ function SoundcraftMain() {
         lyrics={analysis.lyrics}
         lyricsStatus={analysis.lyricsStatus}
         geminiConfig={analysis.geminiConfig}
+        generationMode={analysis.generationMode}
         isAnalyzing={analysis.isAnalyzing}
         onToggleOpen={setShowSidebar}
+        onGenerationModeChange={analysis.setGenerationMode}
         onUploadFile={(file) => void analysis.uploadFile(file)}
         onSelectSearchResult={(song) => void handleSelectSearchResult(song)}
         onSeek={(sec) => player.play(sec)}

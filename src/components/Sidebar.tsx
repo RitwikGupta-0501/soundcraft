@@ -17,8 +17,10 @@ interface SidebarProps {
   lyrics: string;
   lyricsStatus: LyricsLookupStatus;
   geminiConfig: GeminiConfig;
+  generationMode: 'hybrid' | 'llm-only';
   isAnalyzing: boolean;
   onToggleOpen: (open: boolean) => void;
+  onGenerationModeChange: (mode: 'hybrid' | 'llm-only') => void;
   onUploadFile: (file: File) => void;
   onSelectSearchResult: (song: SongSearchResult) => void;
   onSeek: (timeSec: number) => void;
@@ -47,8 +49,10 @@ export function Sidebar({
   lyrics,
   lyricsStatus,
   geminiConfig,
+  generationMode,
   isAnalyzing,
   onToggleOpen,
+  onGenerationModeChange,
   onUploadFile,
   onSelectSearchResult,
   onSeek,
@@ -104,6 +108,32 @@ export function Sidebar({
 
   return (
     <aside className="side-panel">
+      {/* World Generation Mode A/B Toggle */}
+      <div className="glass-card panel-section">
+        <div className="section-label">
+          <span>Generator Mode</span>
+          <span>{generationMode === 'llm-only' ? 'No DSP' : 'DSP + LLM'}</span>
+        </div>
+        <div className="seg-group" style={{ width: '100%' }}>
+          <button
+            type="button"
+            className={`seg-btn ${generationMode === 'hybrid' ? 'active' : ''}`}
+            style={{ flex: 1 }}
+            onClick={() => onGenerationModeChange('hybrid')}
+          >
+            Audio + LLM
+          </button>
+          <button
+            type="button"
+            className={`seg-btn ${generationMode === 'llm-only' ? 'active' : ''}`}
+            style={{ flex: 1 }}
+            onClick={() => onGenerationModeChange('llm-only')}
+          >
+            LLM Only
+          </button>
+        </div>
+      </div>
+
       {/* Audio Source */}
       <div className="glass-card panel-section">
         <div className="section-label">
@@ -308,11 +338,11 @@ export function Sidebar({
         <button
           type="button"
           className="icon-btn"
-          style={{ justifyContent: 'center', opacity: world ? 1 : 0.5 }}
-          disabled={!world || isAnalyzing}
+          style={{ justifyContent: 'center', opacity: (generationMode === 'llm-only' ? Boolean(trackTitle.trim()) : Boolean(world)) ? 1 : 0.5 }}
+          disabled={(generationMode === 'llm-only' ? !trackTitle.trim() : !world) || isAnalyzing}
           onClick={onRegenerateWorld}
         >
-          <Sparkles size={13} /> Rebuild World Spec
+          <Sparkles size={13} /> {generationMode === 'llm-only' ? 'Generate (LLM Only)' : 'Rebuild World Spec'}
         </button>
       </div>
     </aside>
