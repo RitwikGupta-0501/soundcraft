@@ -692,17 +692,39 @@ export class SoundcraftEngine {
       }
     };
 
+    const waterPositions: number[] = [];
+    const pushWaterSlice = (
+      x0: number, z0: number, y0: number,
+      x1: number, z1: number, y1: number
+    ) => {
+      if (y0 >= 0 && y1 >= 0) return;
+      const b0 = Math.min(0, y0);
+      const b1 = Math.min(0, y1);
+      waterPositions.push(x0, 0, z0, x1, 0, z1, x0, b0, z0);
+      waterPositions.push(x1, 0, z1, x1, b1, z1, x0, b0, z0);
+    };
+
     for (let i = 0; i < res - 1; i++) {
       const u0 = (i / (res - 1)) * WORLD_SIZE - half;
       const u1 = ((i + 1) / (res - 1)) * WORLD_SIZE - half;
-      // Front (+Z)
-      pushWall(u0, half, getTerrainY(i, res - 1), u1, half, getTerrainY(i + 1, res - 1));
-      // Back (-Z)
-      pushWall(u1, -half, getTerrainY(i + 1, 0), u0, -half, getTerrainY(i, 0));
-      // Right (+X)
-      pushWall(half, u1, getTerrainY(res - 1, i + 1), half, u0, getTerrainY(res - 1, i));
-      // Left (-X)
-      pushWall(-half, u0, getTerrainY(0, i), -half, u1, getTerrainY(0, i + 1));
+      const f0 = getTerrainY(i, res - 1);
+      const f1 = getTerrainY(i + 1, res - 1);
+      const b0 = getTerrainY(i + 1, 0);
+      const b1 = getTerrainY(i, 0);
+      const r0 = getTerrainY(res - 1, i + 1);
+      const r1 = getTerrainY(res - 1, i);
+      const l0 = getTerrainY(0, i);
+      const l1 = getTerrainY(0, i + 1);
+      // Solid strata cutaway walls
+      pushWall(u0, half, f0, u1, half, f1);
+      pushWall(u1, -half, b0, u0, -half, b1);
+      pushWall(half, u1, r0, half, u0, r1);
+      pushWall(-half, u0, l0, -half, u1, l1);
+      // Water cutaway ONLY where terrain is actually submerged below sea level (y = 0)
+      pushWaterSlice(u0, half + 0.008, f0, u1, half + 0.008, f1);
+      pushWaterSlice(u1, -half - 0.008, b0, u0, -half - 0.008, b1);
+      pushWaterSlice(half + 0.008, u1, r0, half + 0.008, u0, r1);
+      pushWaterSlice(-half - 0.008, u0, l0, -half - 0.008, u1, l1);
     }
 
     const wallGeo = new THREE.BufferGeometry();
@@ -728,30 +750,26 @@ export class SoundcraftEngine {
     baseMesh.position.y = CUBE_BASE_Y;
     this.worldGroup.add(baseMesh);
 
-    // Translucent ocean cube rim panels filling from bedrock floor up to y = 0
-    const waterWallH = Math.abs(CUBE_BASE_Y);
-    const waterSideMat = new THREE.MeshPhysicalMaterial({
-      color: world.palette.shallowWater,
-      transparent: true,
-      opacity: 0.42,
-      roughness: 0.15,
-      metalness: 0.05,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const makeWaterSide = (x: number, z: number, rotY: number) => {
-      const g = new THREE.PlaneGeometry(WORLD_SIZE, waterWallH);
-      const m = new THREE.Mesh(g, waterSideMat);
-      m.position.set(x, CUBE_BASE_Y / 2, z);
-      m.rotation.y = rotY;
-      this.worldGroup.add(m);
-    };
-    makeWaterSide(0, half + 0.01, 0);
-    makeWaterSide(0, -half - 0.01, Math.PI);
-    makeWaterSide(half + 0.01, 0, Math.PI / 2);
-    makeWaterSide(-half - 0.01, 0, -Math.PI / 2);
+    // Exact perimeter-clipped translucent water slice (zero overlap over solid land!)
+    if (waterPositions.length > 0) {
+      const wsGeo = new THREE.BufferGeometry();
+      wsGeo.setAttribute('position', new THREE.Float32BufferAttribute(waterPositions, 3));
+      wsGeo.computeVertexNormals();
+      const waterSideMat = new THREE.MeshPhysicalMaterial({
+        color: world.palette.shallowWater,
+        transparent: true,
+        opacity: 0.52,
+        roughness: 0.15,
+        metalness: 0.05,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const wsMesh = new THREE.Mesh(wsGeo, waterSideMat);
+      this.worldGroup.add(wsMesh);
+    }
 
     // Subtle crisp cube frame wireframe around the diorama slice
+    const waterWallH = Math.abs(CUBE_BASE_Y);
     const boxGeo = new THREE.BoxGeometry(WORLD_SIZE + 0.04, waterWallH + 0.02, WORLD_SIZE + 0.04);
     const edgeGeo = new THREE.EdgesGeometry(boxGeo);
     const edgeMat = new THREE.LineBasicMaterial({
