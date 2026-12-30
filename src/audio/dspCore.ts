@@ -1,4 +1,4 @@
-import { PeakEvent, TimelineSample } from '../types';
+import { BeatFrameVector } from './segmenter';
 
 export interface DSPAnalysisPayload {
   samples: Float32Array;
@@ -8,27 +8,34 @@ export interface DSPAnalysisPayload {
 
 export interface DSPResult {
   seed: number;
+  /** Folded tempo in [70..160] BPM */
   bpm: number;
-  energy: number;
-  bass: number;
-  mid: number;
-  treble: number;
-  brightness: number;
-  grit: number;
-  valence: number;
-  arousal: number;
-  danceability: number;
+  /** Estimated beat timestamps in seconds */
+  beats: number[];
+  /** 10 Hz loudness curve normalized [0..1] */
+  loudnessValues: number[];
+  loudnessHz: number;
+  /** Global raw feature averages (pre-percentile norm) */
+  loudnessDb: number;
+  onsetRate: number;
+  logCentroid: number;
+  flatness: number;
+  percussiveShare: number;
+  loShare: number;
+  hiShare: number;
+  /** Key label, mode sign (+1 major / -1 minor), and margin confidence κ ∈ [0..1] */
   key: string;
   mode: 'major' | 'minor';
-  harmonicRatio: number;
-  dynamicRange: number;
-  spectralRolloff: number;
-  timeline: TimelineSample[];
-  peaks: PeakEvent[];
+  K: 1 | -1;
+  kappa: number;
+  /** Raw valence & arousal estimates [0..1] */
+  valence: number;
+  arousal: number;
+  /** Per-window vectors for structure segmentation */
+  segmentFrames: BeatFrameVector[];
 }
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-// Krumhansl-Schmuckler key profiles
 const MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
 const MINOR_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
 
@@ -49,7 +56,6 @@ function hashSeed(samples: Float32Array, duration: number): number {
   return h >>> 0;
 }
 
-/** In-place iterative radix-2 Cooley-Tukey FFT */
 function fft(real: Float32Array, imag: Float32Array): void {
   const n = real.length;
   for (let i = 1, j = 0; i < n; i++) {
@@ -86,12 +92,8 @@ function fft(real: Float32Array, imag: Float32Array): void {
   }
 }
 
-function correlate(a: number[], b: number[], offset: number): number {
-  let sumA = 0;
-  let sumB = 0;
-  let sumAB = 0;
-  let sumA2 = 0;
-  let sumB2 = 0;
+function correlate(a: Float32Array | number[], b: number[], offset: number): number {
+  let sumA = 0, sumB = 0, sumAB = 0, sumA2 = 0, sumB2 = 0;
   for (let i = 0; i < 12; i++) {
     const av = a[(i + offset) % 12];
     const bv = b[i];
@@ -110,183 +112,183 @@ export function runDSPAnalysis(payload: DSPAnalysisPayload): DSPResult {
   const { samples, sampleRate, duration } = payload;
   const seed = hashSeed(samples, duration);
 
-  const windowSize = 1024;
+  const windowSize = 2048;
   const hann = new Float32Array(windowSize);
   for (let i = 0; i < windowSize; i++) {
     hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (windowSize - 1)));
   }
 
-  const timelineBins = 64;
-  const hop = Math.max(256, Math.floor((samples.length - windowSize) / Math.max(1, timelineBins - 1)));
+  // 10 Hz loudness curve for real-time particle & traveller sync
+  const loudnessHz = 10;
+  const lCount = Math.max(4, Math.min(2400, Math.round(duration * loudnessHz)));
+  const lStep = Math.max(1, Math.floor(samples.length / lCount));
+  const rawLoud = new Float32Array(lCount);
+  let maxLoud = 1e-6;
+  for (let i = 0; i < lCount; i++) {
+    const base = i * lStep;
+    const end = Math.min(samples.length, base + lStep);
+    let s2 = 0;
+    for (let j = base; j < end; j++) s2 += samples[j] * samples[j];
+    const r = Math.sqrt(s2 / Math.max(1, end - base));
+    rawLoud[i] = r;
+    if (r > maxLoud) maxLoud = r;
+  }
+  const loudnessValues = Array.from(rawLoud, (r) => Number(clamp01(r / maxLoud).toFixed(3)));
+
+  // Spectral analysis across evenly spaced windows for global features + segmentation
+  const frameCount = Math.max(16, Math.min(96, Math.round(duration / 2.2)));
+  const hop = Math.max(512, Math.floor(Math.max(0, samples.length - windowSize) / Math.max(1, frameCount - 1)));
   const real = new Float32Array(windowSize);
   const imag = new Float32Array(windowSize);
-  const mag = new Float32Array(windowSize / 2);
+  const prevMag = new Float32Array(windowSize / 2);
 
-  const rawTimeline: TimelineSample[] = [];
-  const chroma = new Array<number>(12).fill(0);
+  const globalChroma = new Float32Array(12);
+  const segmentFrames: BeatFrameVector[] = [];
 
-  let maxEnergy = 0.0001;
-  let minEnergy = 999;
-  let totalFlatness = 0;
-  let totalRolloff = 0;
-  let totalHarmonic = 0;
+  let sumLoudDb = 0;
+  let sumLogCentroid = 0;
+  let sumFlatness = 0;
+  let sumPercussive = 0;
+  let sumLoShare = 0;
+  let sumHiShare = 0;
+  let onsetCountTotal = 0;
 
-  for (let w = 0; w < timelineBins; w++) {
+  const half = windowSize / 2;
+  const binHz = sampleRate / windowSize;
+
+  for (let w = 0; w < frameCount; w++) {
     const start = Math.min(Math.max(0, w * hop), Math.max(0, samples.length - windowSize));
     let sumSq = 0;
-    let zcr = 0;
     for (let i = 0; i < windowSize; i++) {
       const s = samples[start + i] || 0;
       sumSq += s * s;
-      if (i > 0 && ((samples[start + i - 1] >= 0) !== (s >= 0))) zcr++;
       real[i] = s * hann[i];
       imag[i] = 0;
     }
-
     const rms = Math.sqrt(sumSq / windowSize);
-    if (rms > maxEnergy) maxEnergy = rms;
-    if (rms < minEnergy) minEnergy = rms;
+    const loudDb = 20 * Math.log10(Math.max(rms, 1e-5));
+    sumLoudDb += loudDb;
 
     fft(real, imag);
 
-    let bassSum = 0, midSum = 0, trebleSum = 0;
-    let bassCount = 0, midCount = 0, trebleCount = 0;
+    let totalE = 1e-9;
+    let totalMag = 1e-6;
     let weightedFreq = 0;
-    let totalMag = 0.00001;
     let logSum = 0;
-
-    const half = windowSize / 2;
-    const nyquist = sampleRate / 2;
-    const binHz = nyquist / half;
+    let loE = 0;
+    let hiE = 0;
+    let flux = 0;
+    const chroma = new Float32Array(12);
 
     for (let k = 1; k < half; k++) {
       const m = Math.hypot(real[k], imag[k]);
-      mag[k] = m;
+      const e = m * m;
       const freq = k * binHz;
       totalMag += m;
+      totalE += e;
       weightedFreq += m * freq;
       logSum += Math.log(m + 1e-6);
 
-      if (freq < 220) {
-        bassSum += m; bassCount++;
-      } else if (freq < 2000) {
-        midSum += m; midCount++;
-      } else if (freq < 10000) {
-        trebleSum += m; trebleCount++;
-      }
+      if (freq < 250) loE += e;
+      else if (freq > 4000) hiE += e;
 
-      if (freq >= 65 && freq <= 1800 && m > 0.05) {
+      const diff = m - prevMag[k];
+      if (diff > 0) flux += diff;
+      prevMag[k] = m;
+
+      if (freq >= 65 && freq <= 1800 && m > 0.04) {
         const midi = Math.round(69 + 12 * Math.log2(freq / 440));
-        const pitchClass = ((midi % 12) + 12) % 12;
-        chroma[pitchClass] += m;
+        const pc = ((midi % 12) + 12) % 12;
+        chroma[pc] += m;
+        globalChroma[pc] += m;
       }
     }
 
-    // Spectral rolloff (85% cumulative energy)
-    let cum = 0;
-    let rolloffBin = half - 1;
-    const target = totalMag * 0.85;
-    for (let k = 1; k < half; k++) {
-      cum += mag[k];
-      if (cum >= target) {
-        rolloffBin = k;
-        break;
-      }
-    }
-    const rolloffNorm = clamp01((rolloffBin * binHz) / 9000);
-    totalRolloff += rolloffNorm;
-
-    const centroidHz = weightedFreq / totalMag;
-    const brightness = clamp01((centroidHz - 250) / 3800);
+    const centroidHz = Math.max(80, weightedFreq / totalMag);
+    const logCentroid = Math.log(centroidHz);
     const geomMean = Math.exp(logSum / (half - 1));
     const arithMean = totalMag / (half - 1);
     const flatness = clamp01(geomMean / (arithMean + 1e-6));
-    totalFlatness += flatness;
-    totalHarmonic += clamp01(1 - flatness * 1.4);
+    const loShare = clamp01(loE / totalE);
+    const hiShare = clamp01(hiE / totalE);
+    const percussive = clamp01((flux / (totalMag * 1.45)) * 1.25);
 
-    const grit = clamp01(flatness * 0.55 + (zcr / windowSize) * 1.65);
+    sumLogCentroid += logCentroid;
+    sumFlatness += flatness;
+    sumPercussive += percussive;
+    sumLoShare += loShare;
+    sumHiShare += hiShare;
 
-    rawTimeline.push({
-      t: timelineBins <= 1 ? 0 : w / (timelineBins - 1),
-      time: (w / Math.max(1, timelineBins - 1)) * duration,
-      energy: rms,
-      bass: bassSum / Math.max(1, bassCount),
-      mid: midSum / Math.max(1, midCount),
-      treble: trebleSum / Math.max(1, trebleCount),
-      brightness,
-      grit,
+    if (w > 0 && flux > totalMag * 0.28) onsetCountTotal++;
+
+    const vec = new Float32Array(17);
+    const chromaMax = Math.max(1e-5, ...chroma);
+    for (let c = 0; c < 12; c++) vec[c] = chroma[c] / chromaMax;
+    vec[12] = loShare;
+    vec[13] = hiShare;
+    vec[14] = clamp01((logCentroid - 5.5) / 3.0);
+    vec[15] = flatness;
+    vec[16] = clamp01((loudDb + 32) / 28);
+
+    const frameStart = (w / frameCount) * duration;
+    const frameEnd = ((w + 1) / frameCount) * duration;
+    segmentFrames.push({
+      start: frameStart,
+      end: frameEnd,
+      vec,
+      loudnessDb: loudDb,
+      onsetRate: percussive * 5.0,
+      logCentroid,
+      flatness,
+      percussive,
+      loShare,
+      hiShare,
     });
   }
 
-  // Normalize energy & band curves nicely
-  const maxBass = Math.max(0.0001, ...rawTimeline.map((s) => s.bass));
-  const maxMid = Math.max(0.0001, ...rawTimeline.map((s) => s.mid));
-  const maxTreble = Math.max(0.0001, ...rawTimeline.map((s) => s.treble));
-
-  const timeline: TimelineSample[] = rawTimeline.map((s) => ({
-    ...s,
-    energy: clamp01(s.energy / maxEnergy),
-    bass: clamp01(s.bass / maxBass),
-    mid: clamp01(s.mid / maxMid),
-    treble: clamp01(s.treble / maxTreble),
-  }));
-
-  const avg = (fn: (s: TimelineSample) => number) =>
-    timeline.reduce((acc, s) => acc + fn(s), 0) / Math.max(1, timeline.length);
-
-  // Use true average RMS (not peak) so mastered tracks don't all saturate near 1.0
-  const avgRawRms = rawTimeline.reduce((acc, s) => acc + s.energy, 0) / Math.max(1, rawTimeline.length);
-  const energy = clamp01((avgRawRms - 0.04) / 0.34);
-  const bass = avg((s) => s.bass);
-  const mid = avg((s) => s.mid);
-  const treble = avg((s) => s.treble);
-  const brightness = avg((s) => s.brightness);
-  const grit = clamp01(avg((s) => s.grit));
-  const harmonicRatio = clamp01(totalHarmonic / timelineBins);
-  const spectralRolloff = clamp01(totalRolloff / timelineBins);
-  const dynamicRange = clamp01((maxEnergy - minEnergy) / maxEnergy);
-
-  // Beat / BPM estimation using high-resolution onset envelope + autocorrelation
-  const envRate = 50; // Hz
+  // Onset envelope autocorrelation for tempo + beat timestamps
+  const envRate = 50;
   const envStep = Math.max(1, Math.floor(sampleRate / envRate));
-  const envLen = Math.min(2000, Math.floor(samples.length / envStep));
+  const envLen = Math.min(2200, Math.floor(samples.length / envStep));
   const env = new Float32Array(envLen);
   for (let i = 0; i < envLen; i++) {
-    let sum = 0;
     const base = i * envStep;
     const end = Math.min(samples.length, base + envStep);
-    for (let j = base; j < end; j++) {
-      const v = samples[j];
-      sum += v * v;
-    }
-    env[i] = Math.sqrt(sum / Math.max(1, end - base));
+    let s2 = 0;
+    for (let j = base; j < end; j++) s2 += samples[j] * samples[j];
+    env[i] = Math.sqrt(s2 / Math.max(1, end - base));
   }
   const onset = new Float32Array(envLen);
-  let onsetEnergy = 0;
+  let strongOnsets = 0;
+  let maxOnset = 1e-6;
   for (let i = 1; i < envLen; i++) {
-    const diff = env[i] - env[i - 1];
-    onset[i] = diff > 0 ? diff : 0;
-    onsetEnergy += onset[i];
+    const d = Math.max(0, env[i] - env[i - 1]);
+    onset[i] = d;
+    if (d > maxOnset) maxOnset = d;
   }
+  for (let i = 1; i < envLen; i++) {
+    if (onset[i] > maxOnset * 0.24 && onset[i] >= onset[i - 1] && (i + 1 >= envLen || onset[i] >= onset[i + 1])) {
+      strongOnsets++;
+    }
+  }
+  const envDuration = envLen / envRate;
+  const onsetRate = Math.max(onsetCountTotal / Math.max(1, duration), strongOnsets / Math.max(1, envDuration));
 
   const calcAutocorr = (lag: number): number => {
     let s = 0;
-    for (let i = 0; i < envLen - lag; i++) {
-      s += onset[i] * onset[i + lag];
-    }
+    for (let i = 0; i < envLen - lag; i++) s += onset[i] * onset[i + lag];
     return s;
   };
 
   let bestLag = Math.round((envRate * 60) / 110);
   let bestScore = -1;
   let bestRawScore = 0;
-  const minLag = Math.max(1, Math.round((envRate * 60) / 170));
-  const maxLag = Math.min(envLen - 2, Math.round((envRate * 60) / 68));
+  const minLag = Math.max(1, Math.round((envRate * 60) / 160));
+  const maxLag = Math.min(envLen - 2, Math.round((envRate * 60) / 70));
   for (let lag = minLag; lag <= maxLag; lag++) {
     const score = calcAutocorr(lag);
-    // Gentle prior toward 90-135 BPM to reduce octave errors
     const candidateBpm = (envRate * 60) / lag;
-    const prior = 1 - Math.min(0.18, Math.abs(candidateBpm - 112) / 400);
+    const prior = 1 - Math.min(0.16, Math.abs(candidateBpm - 110) / 420);
     if (score * prior > bestScore) {
       bestScore = score * prior;
       bestRawScore = score;
@@ -294,124 +296,85 @@ export function runDSPAnalysis(payload: DSPAnalysisPayload): DSPResult {
     }
   }
 
-  // Octave-fold check: prevent slow ballads (e.g. 76 BPM) from locking onto double-time (152 BPM)
   let detectedBpm = (envRate * 60) / Math.max(1, bestLag);
   const doubleLag = bestLag * 2;
-  if (detectedBpm > 132 && doubleLag < envLen - 2) {
-    const halfTempoScore = calcAutocorr(doubleLag);
-    if (halfTempoScore >= bestRawScore * 0.85) {
-      detectedBpm = detectedBpm / 2;
+  if (detectedBpm > 128 && doubleLag < envLen - 2 && calcAutocorr(doubleLag) >= bestRawScore * 0.85) {
+    detectedBpm /= 2;
+  }
+  const bpm = Math.round(Math.max(70, Math.min(160, detectedBpm)));
+
+  const beatInterval = 60 / bpm;
+  let firstBeatOffset = 0;
+  let firstMax = 0;
+  const searchLen = Math.min(envLen, Math.round(envRate * beatInterval));
+  for (let i = 0; i < searchLen; i++) {
+    if (onset[i] > firstMax) {
+      firstMax = onset[i];
+      firstBeatOffset = i / envRate;
     }
   }
-  const bpm = Math.round(Math.max(66, Math.min(172, detectedBpm)));
+  const beats: number[] = [];
+  for (let t = firstBeatOffset; t < duration; t += beatInterval) {
+    beats.push(Number(t.toFixed(3)));
+  }
 
-  // Key estimation
+  // Krumhansl-Kessler 24 key fit + margin confidence κ
   let bestKeyIdx = 0;
-  let bestMode: 'major' | 'minor' = 'major';
-  let bestCorr = -Infinity;
+  let bestMajCorr = -Infinity;
+  let bestMinCorr = -Infinity;
+  let bestMajIdx = 0;
+  let bestMinIdx = 0;
   for (let k = 0; k < 12; k++) {
-    const maj = correlate(chroma, MAJOR_PROFILE, k);
-    if (maj > bestCorr) {
-      bestCorr = maj;
-      bestKeyIdx = k;
-      bestMode = 'major';
+    const maj = correlate(globalChroma, MAJOR_PROFILE, k);
+    if (maj > bestMajCorr) {
+      bestMajCorr = maj;
+      bestMajIdx = k;
     }
-    const min = correlate(chroma, MINOR_PROFILE, k);
-    if (min > bestCorr) {
-      bestCorr = min;
-      bestKeyIdx = k;
-      bestMode = 'minor';
+    const min = correlate(globalChroma, MINOR_PROFILE, k);
+    if (min > bestMinCorr) {
+      bestMinCorr = min;
+      bestMinIdx = k;
     }
   }
-  const key = `${NOTE_NAMES[bestKeyIdx]} ${bestMode === 'major' ? 'Major' : 'Minor'}`;
+  const isMajor = bestMajCorr >= bestMinCorr;
+  bestKeyIdx = isMajor ? bestMajIdx : bestMinIdx;
+  const K: 1 | -1 = isMajor ? 1 : -1;
+  const kappa = clamp01(Math.abs(bestMajCorr - bestMinCorr) * 2.6);
+  const mode: 'major' | 'minor' = isMajor ? 'major' : 'minor';
+  const key = `${NOTE_NAMES[bestKeyIdx]} ${isMajor ? 'Major' : 'Minor'}`;
 
-  // Russell Circumplex coordinates (calibrated for real commercial masters & rock/metal)
-  const onsetDensity = clamp01((onsetEnergy / Math.max(1, envLen)) * 18);
-  const tempoScore = clamp01((bpm - 65) / 85);
-  const loudnessScore = clamp01(energy * 1.45);
+  const loudnessDb = sumLoudDb / frameCount;
+  const logCentroid = sumLogCentroid / frameCount;
+  const flatness = sumFlatness / frameCount;
+  const percussiveShare = sumPercussive / frameCount;
+  const loShare = sumLoShare / frameCount;
+  const hiShare = sumHiShare / frameCount;
 
-  // High distortion/grit, bright cymbals, onset density & tempo drive AROUSAL
-  const arousal = clamp01(
-    loudnessScore * 0.32 +
-      tempoScore * 0.26 +
-      onsetDensity * 0.2 +
-      grit * 0.22
-  );
-
-  // Mode & harmonic warmth drive VALENCE; raw grit/aggression pulls valence darker
-  // (prevents distorted metal guitars/cymbals from reading as "88% happy"!)
-  const modeBonus = bestMode === 'major' ? 0.16 : -0.18;
-  const warmth = clamp01(1 - Math.abs(brightness - 0.42) * 1.5);
-  const valence = clamp01(
-    0.5 + modeBonus + (harmonicRatio - 0.5) * 0.22 + (warmth - 0.5) * 0.16 - grit * 0.38
-  );
-
-  const danceability = clamp01(
-    onsetDensity * 0.45 + (1 - Math.abs(bpm - 118) / 90) * 0.35 + bass * 0.2
-  );
-
-  // Peak / Landmark detection
-  const peaks: PeakEvent[] = [];
-  const smoothed = timeline.map((_, i) => {
-    const prev = timeline[Math.max(0, i - 1)].energy;
-    const curr = timeline[i].energy;
-    const next = timeline[Math.min(timeline.length - 1, i + 1)].energy;
-    return prev * 0.25 + curr * 0.5 + next * 0.25;
-  });
-
-  const candidates: Array<{ idx: number; val: number }> = [];
-  for (let i = 2; i < smoothed.length - 2; i++) {
-    if (smoothed[i] >= smoothed[i - 1] && smoothed[i] >= smoothed[i + 1] && smoothed[i] > 0.35) {
-      candidates.push({ idx: i, val: smoothed[i] });
-    }
-  }
-  candidates.sort((a, b) => b.val - a.val);
-
-  for (const c of candidates) {
-    if (peaks.length >= 6) break;
-    if (peaks.every((p) => Math.abs(p.t - timeline[c.idx].t) > 0.12)) {
-      const s = timeline[c.idx];
-      peaks.push({
-        t: s.t,
-        time: s.time,
-        intensity: c.val,
-        label: s.t < 0.22 ? 'Intro Peak' : s.t > 0.78 ? 'Outro Crest' : c.val > 0.8 ? 'Main Drop' : 'Chorus Ridge',
-      });
-    }
-  }
-  peaks.sort((a, b) => a.t - b.t);
-  if (peaks.length < 3) {
-    [0.2, 0.52, 0.82].forEach((t, i) => {
-      if (peaks.every((p) => Math.abs(p.t - t) > 0.11)) {
-        peaks.push({
-          t,
-          time: t * duration,
-          intensity: 0.55 + (i === 1 ? 0.25 : 0),
-          label: i === 0 ? 'First Rise' : i === 1 ? 'Heart of Track' : 'Final Vista',
-        });
-      }
-    });
-    peaks.sort((a, b) => a.t - b.t);
-  }
+  const loudnessNorm = clamp01((loudnessDb + 28) / 22);
+  const tempoNorm = clamp01((bpm - 70) / 90);
+  const arousal = clamp01(loudnessNorm * 0.34 + tempoNorm * 0.24 + percussiveShare * 0.22 + flatness * 0.2);
+  const harmonic = clamp01(1 - flatness * 1.45);
+  const valence = clamp01(0.5 + K * kappa * 0.22 + (harmonic - 0.5) * 0.24 - flatness * 0.32);
 
   return {
     seed,
     bpm,
-    energy,
-    bass,
-    mid,
-    treble,
-    brightness,
-    grit,
+    beats,
+    loudnessValues,
+    loudnessHz,
+    loudnessDb,
+    onsetRate,
+    logCentroid,
+    flatness,
+    percussiveShare,
+    loShare,
+    hiShare,
+    key,
+    mode,
+    K,
+    kappa,
     valence,
     arousal,
-    danceability,
-    key,
-    mode: bestMode,
-    harmonicRatio,
-    dynamicRange,
-    spectralRolloff,
-    timeline,
-    peaks,
+    segmentFrames,
   };
 }
