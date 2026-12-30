@@ -69,7 +69,8 @@ export function useSongAnalysis({
       terrain: TerrainField,
       dna: AudioDNA,
       nextLyrics: string,
-      cfg: GeminiConfig
+      cfg: GeminiConfig,
+      isPreview = false
     ) => {
       if (!cfg.apiKey.trim()) {
         setGeminiStatus('idle');
@@ -84,6 +85,7 @@ export function useSongAnalysis({
         dna,
         terrain,
         lyrics: nextLyrics,
+        isPreview,
       });
       if (res.blueprint) {
         const nextWorld = applyOverlay(terrain, dna, res.blueprint);
@@ -143,7 +145,13 @@ export function useSongAnalysis({
         }
 
         if (geminiConfig.apiKey.trim()) {
-          await runGeminiOverlay(terrain, dna, fetchedLyrics, geminiConfig);
+          await runGeminiOverlay(
+            terrain,
+            dna,
+            fetchedLyrics,
+            geminiConfig,
+            Boolean(fullDurationSec && fullDurationSec > buf.duration)
+          );
         }
       } catch {
         setIsAnalyzing(false);

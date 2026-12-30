@@ -16,6 +16,7 @@ export interface GeminiBlueprintInput {
   dna: AudioDNA;
   terrain: TerrainField;
   lyrics: string;
+  isPreview?: boolean;
 }
 
 const VALID_HEROES: ReadonlySet<HeroFormationKind | 'none'> = new Set([
@@ -176,6 +177,8 @@ Tempo: ${dna.bpm} BPM | Key: ${dna.key}
 Energy: ${dna.energy.toFixed(2)} | Valence: ${dna.valence.toFixed(2)} | Arousal: ${dna.arousal.toFixed(2)}
 Brightness: ${dna.brightness.toFixed(2)} | Grit: ${dna.grit.toFixed(2)} | Groove: ${dna.danceability.toFixed(2)}
 Energy arc (time:energy): ${energyArc}
+
+${input.isPreview ? `\nNOTE: The audio features above were measured from a 30-second preview clip, which may miss the full song's true energy, tempo, or arc. If you genuinely recognize this song, blend your knowledge of the full track's genre, pace, and emotional arc with the measured stats. If you are NOT certain which song this is, do NOT guess or assume from the title — rely strictly on the measured audio stats and provided lyrics.` : ''}
 
 LYRICS
 ${input.lyrics.trim() ? input.lyrics.slice(0, 2200) : '(No lyrics available — dream up the world from the title, artist vibe, and sound alone.)'}
