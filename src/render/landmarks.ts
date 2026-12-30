@@ -52,18 +52,23 @@ export function createLandmarkMesh(
     beacon.position.y = 0.85 * s;
     group.add(base, stripe, beacon, cap);
   } else if (kind === 'harbor') {
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(0.55 * s, 0.08 * s, 0.28 * s), woodMat);
+    // Wooden dock pier + posts + tiny moored sailboat + beacon lantern
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(0.62 * s, 0.08 * s, 0.3 * s), woodMat);
     deck.position.y = 0.14 * s;
-    for (const px of [-0.22, 0.22]) {
-      for (const pz of [-0.1, 0.1]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * s, 0.03 * s, 0.26 * s, 5), woodMat);
-        post.position.set(px * s, 0.1 * s, pz * s);
+    for (const px of [-0.24, 0.24]) {
+      for (const pz of [-0.11, 0.11]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * s, 0.03 * s, 0.28 * s, 5), woodMat);
+        post.position.set(px * s, 0.09 * s, pz * s);
         group.add(post);
       }
     }
-    beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.09 * s, 0), accentMat);
-    beacon.position.set(0.2 * s, 0.34 * s, 0);
-    group.add(deck, beacon);
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(0.32 * s, 0.08 * s, 0.16 * s), woodMat);
+    hull.position.set(0.04 * s, 0.06 * s, 0.32 * s);
+    const sail = new THREE.Mesh(new THREE.ConeGeometry(0.11 * s, 0.34 * s, 3), stoneMat);
+    sail.position.set(0.04 * s, 0.26 * s, 0.32 * s);
+    beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.085 * s, 0), accentMat);
+    beacon.position.set(0.24 * s, 0.34 * s, 0);
+    group.add(deck, hull, sail, beacon);
   } else if (kind === 'tower') {
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * s, 0.2 * s, 0.92 * s, 6), darkStoneMat);
     body.position.y = 0.46 * s;
@@ -109,7 +114,7 @@ export function createLandmarkMesh(
     beacon = scope;
     group.add(base, dome, scope);
   } else {
-    // campfire
+    // Cozy expedition camp: stone fire ring + logs + glowing flame + tent!
     for (let i = 0; i < 6; i++) {
       const ang = (i / 6) * Math.PI * 2;
       const pebble = new THREE.Mesh(new THREE.DodecahedronGeometry(0.055 * s, 0), darkStoneMat);
@@ -124,7 +129,11 @@ export function createLandmarkMesh(
     log2.rotation.y = -0.5;
     beacon = new THREE.Mesh(new THREE.ConeGeometry(0.11 * s, 0.34 * s, 6), accentMat);
     beacon.position.y = 0.22 * s;
-    group.add(log1, log2, beacon);
+
+    const tent = new THREE.Mesh(new THREE.ConeGeometry(0.22 * s, 0.32 * s, 4), stoneMat);
+    tent.position.set(-0.34 * s, 0.15 * s, 0.18 * s);
+    tent.rotation.y = 0.45;
+    group.add(log1, log2, beacon, tent);
   }
 
   // Subtle selection / pulse ring on the ground

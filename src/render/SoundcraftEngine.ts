@@ -349,33 +349,69 @@ export class SoundcraftEngine {
     const yScale = world.elevationScale * 2.5;
     const texData = new Uint8Array(res * res * 4);
 
-    // Visual-only volcano morph on a cloned height buffer so the volcano
-    // rises seamlessly FROM THE GROUND (never a separate cap on top of mountains!)
+    // Unified visual-only terrain blending on a cloned height buffer so every
+    // centerpiece sits flush and merges seamlessly into the earth (Stage 1 stays pure!)
     const renderHeights = new Float32Array(world.heights);
     const volcanicMask = new Float32Array(res * res);
-    if (world.hero?.kind === 'volcano') {
+    const plazaMask = new Float32Array(res * res);
+    const heroKind = world.hero?.kind;
+
+    if (world.hero) {
       const hx = world.hero.x;
       const hz = world.hero.z;
-      const outerR = 0.21;
-      const rimH = Math.min(1.0, Math.max(world.hero.height + 0.16, 0.92));
-      const pitH = rimH - 0.19;
-      for (let gz = 0; gz < res; gz++) {
-        const nz = gz / (res - 1) - 0.5;
-        for (let gx = 0; gx < res; gx++) {
-          const nx = gx / (res - 1) - 0.5;
-          const d = Math.hypot(nx - hx, nz - hz);
-          if (d >= outerR) continue;
-          const idx = gz * res + gx;
-          const u = d / outerR;
-          if (u <= 0.26) {
-            const innerT = u / 0.26;
-            renderHeights[idx] = pitH + (rimH - pitH) * (innerT * innerT);
-            volcanicMask[idx] = 1.0;
-          } else {
-            const slopeT = (u - 0.26) / 0.74;
-            const smooth = Math.pow(1 - slopeT, 1.85);
-            renderHeights[idx] = renderHeights[idx] * (1 - smooth) + rimH * smooth;
-            volcanicMask[idx] = Math.min(1, smooth * 1.25);
+
+      if (heroKind === 'volcano') {
+        const outerR = 0.21;
+        const rimH = Math.min(1.0, Math.max(world.hero.height + 0.16, 0.92));
+        const pitH = rimH - 0.19;
+        for (let gz = 0; gz < res; gz++) {
+          const nz = gz / (res - 1) - 0.5;
+          for (let gx = 0; gx < res; gx++) {
+            const nx = gx / (res - 1) - 0.5;
+            const d = Math.hypot(nx - hx, nz - hz);
+            if (d >= outerR) continue;
+            const idx = gz * res + gx;
+            const u = d / outerR;
+            if (u <= 0.26) {
+              const innerT = u / 0.26;
+              renderHeights[idx] = pitH + (rimH - pitH) * (innerT * innerT);
+              volcanicMask[idx] = 1.0;
+            } else {
+              const slopeT = (u - 0.26) / 0.74;
+              const smooth = Math.pow(1 - slopeT, 1.85);
+              renderHeights[idx] = renderHeights[idx] * (1 - smooth) + rimH * smooth;
+              volcanicMask[idx] = Math.min(1, smooth * 1.25);
+            }
+          }
+        }
+      } else if (
+        heroKind === 'skyline_city' ||
+        heroKind === 'citadel' ||
+        heroKind === 'village' ||
+        heroKind === 'alpine_sanctuary' ||
+        heroKind === 'monolith_ring' ||
+        heroKind === 'radio_tower' ||
+        heroKind === 'giant_tree'
+      ) {
+        const flatR = heroKind === 'skyline_city' || heroKind === 'village' ? 0.068 : 0.048;
+        const blendR = flatR + 0.065;
+        const targetH = Math.max(world.seaLevel + 0.06, world.hero.height);
+        for (let gz = 0; gz < res; gz++) {
+          const nz = gz / (res - 1) - 0.5;
+          for (let gx = 0; gx < res; gx++) {
+            const nx = gx / (res - 1) - 0.5;
+            const d = Math.hypot(nx - hx, nz - hz);
+            if (d >= blendR) continue;
+            const idx = gz * res + gx;
+            if (d <= flatR) {
+              renderHeights[idx] = targetH;
+              plazaMask[idx] = 1.0;
+            } else {
+              const t = (d - flatR) / (blendR - flatR);
+              const smooth = 1 - t * t * (3 - 2 * t);
+              renderHeights[idx] = renderHeights[idx] * (1 - smooth) + targetH * smooth;
+              plazaMask[idx] = smooth;
+            }
           }
         }
       }
@@ -383,8 +419,16 @@ export class SoundcraftEngine {
 
     const lavaRimColor = new THREE.Color('#ff5519');
     const basaltColor = new THREE.Color('#2c2226');
+    const plazaTint =
+      heroKind === 'skyline_city' || heroKind === 'radio_tower'
+        ? new THREE.Color('#475569')
+        : heroKind === 'giant_tree'
+        ? new THREE.Color(p.forest).lerp(new THREE.Color(p.meadow), 0.35)
+        : heroKind === 'village'
+        ? new THREE.Color(p.sand).lerp(new THREE.Color(p.meadow), 0.45)
+        : new THREE.Color(p.rock).lerp(new THREE.Color('#cbd5e1'), 0.25);
     const crystalGroundColor = new THREE.Color(p.accent).lerp(new THREE.Color(p.rock), 0.55);
-    const hasCrystalSpire = world.hero?.kind === 'crystal_spire';
+    const hasCrystalSpire = heroKind === 'crystal_spire';
     const chx = world.hero?.x ?? 0;
     const chz = world.hero?.z ?? 0;
 
@@ -418,6 +462,11 @@ export class SoundcraftEngine {
         if (vm > 0.92) {
           this.scratchColor.lerp(lavaRimColor, (vm - 0.92) * 5.0);
         }
+      }
+
+      const pm = plazaMask[i];
+      if (pm > 0.01) {
+        this.scratchColor.lerp(plazaTint, pm * 0.62);
       }
 
       // Soft mineral sheen blending crystal_spire naturally into surrounding rock

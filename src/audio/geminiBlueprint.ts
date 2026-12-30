@@ -52,6 +52,41 @@ const VALID_LANDMARK_KINDS: ReadonlySet<LandmarkKind> = new Set([
   'campfire',
 ]);
 
+const LANDMARK_ALIASES: Record<string, LandmarkKind> = {
+  harbor: 'harbor',
+  harbour: 'harbor',
+  port: 'harbor',
+  dock: 'harbor',
+  pier: 'harbor',
+  lighthouse: 'lighthouse',
+  beacon: 'lighthouse',
+  ruins: 'ruins',
+  ruin: 'ruins',
+  arch: 'ruins',
+  temple: 'ruins',
+  tower: 'tower',
+  spire: 'tower',
+  citadel: 'tower',
+  fort: 'tower',
+  summit: 'summit',
+  peak: 'summit',
+  cairn: 'summit',
+  ridge: 'summit',
+  observatory: 'observatory',
+  dome: 'observatory',
+  campfire: 'campfire',
+  camp: 'campfire',
+  campsite: 'campfire',
+  fire: 'campfire',
+  village: 'campfire',
+};
+
+function normalizeLandmarkKind(raw: string): LandmarkKind | null {
+  const key = raw.trim().toLowerCase().replace(/[^a-z]/g, '');
+  if (VALID_LANDMARK_KINDS.has(key as LandmarkKind)) return key as LandmarkKind;
+  return LANDMARK_ALIASES[key] ?? null;
+}
+
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
 function clamp(v: unknown, min: number, max: number): number | undefined {
@@ -225,18 +260,18 @@ Respond ONLY with a single valid JSON object:
         if (!item || typeof item !== 'object') continue;
         const obj = item as Record<string, unknown>;
         const ft = obj.featureType;
-        const kind = String(obj.kind ?? '');
+        const normalizedKind = normalizeLandmarkKind(String(obj.kind ?? ''));
         const idx = typeof obj.featureIndex === 'number' ? Math.max(0, Math.floor(obj.featureIndex)) : 0;
         const name = String(obj.name ?? '').trim();
         if (
           (ft === 'peak' || ft === 'valley' || ft === 'coast') &&
-          VALID_LANDMARK_KINDS.has(kind as LandmarkKind) &&
+          normalizedKind &&
           name
         ) {
           landmarks.push({
             featureType: ft,
             featureIndex: idx,
-            kind: kind as LandmarkKind,
+            kind: normalizedKind,
             name,
           });
         }
