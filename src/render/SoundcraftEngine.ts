@@ -1,33 +1,37 @@
 import * as THREE from 'three';
-import { Landmark, LiveAudioFrame, QualityMode, RegionLabel, ViewMode, WeatherType, WorldMap } from '../types';
-import { BIOME_INDEX } from '../world/generator';
-import { createHeroStructure, BuiltHero } from './heroStructures';
-import { createLandmarkMesh } from './landmarks';
+import { PropAssetKind, SectionType } from '../types/worldSpec';
+import { BuiltWorld, PlacedLandmark, PlacedRegion } from '../world/buildWorld';
+import { createHeroStructure } from './heroStructures';
 import { WATER_FRAGMENT_SHADER, WATER_VERTEX_SHADER } from './shaders/water';
 
 const WORLD_SIZE = 22;
-const CUBE_BASE_Y = -2.6;
+const HEIGHT_SCALE = 11.5;
+const SLAB_BASE_Y = -2.2;
 
-export interface ProjectedLandmark {
-  landmark: Landmark;
+export type ViewMode = '2d' | '2.5d';
+
+export interface ProjectedLabel {
+  id: string;
+  text: string;
+  subtext?: string;
+  kind: 'region' | 'landmark';
+  time?: number;
   x: number;
   y: number;
   visible: boolean;
 }
 
-export interface ProjectedRegion {
-  region: RegionLabel;
-  x: number;
-  y: number;
-  visible: boolean;
+export interface LivePlaybackState {
+  currentTime: number;
+  duration: number;
+  playing: boolean;
 }
 
 export interface EngineCallbacks {
   onFPS?: (fps: number) => void;
-  onLandmarksProjected?: (items: ProjectedLandmark[]) => void;
-  onRegionsProjected?: (items: ProjectedRegion[]) => void;
+  onLabelsProjected?: (labels: ProjectedLabel[]) => void;
   onAzimuthChange?: (azimuthRad: number) => void;
-  onActiveWeatherChange?: (weather: WeatherType, label: string) => void;
+  onActiveSectionChange?: (section: SectionType | null) => void;
 }
 
 export class SoundcraftEngine {
@@ -41,46 +45,23 @@ export class SoundcraftEngine {
 
   private waterMaterial: THREE.ShaderMaterial | null = null;
   private heightTexture: THREE.DataTexture | null = null;
-  private heroVisual: BuiltHero | null = null;
-  private baseSkyColor = new THREE.Color('#182436');
-  private stormSkyColor = new THREE.Color('#0c111b');
-  private currentSkyColor = new THREE.Color('#182436');
-  private lightningFlash = 0;
-  private lastLightningTime = 0;
-  private boltLine: THREE.Line | null = null;
-  private boltLight: THREE.PointLight | null = null;
-  private activeWeather: WeatherType = 'clear';
-  private activeWeatherLabel = 'clear';
-  private targetParticleColor = new THREE.Color('#fff4de');
-  private currParticleColor = new THREE.Color('#fff4de');
-  private targetParticleSize = 2.6;
-  private currParticleSize = 2.6;
-  private targetParticleOpacity = 0.3;
-  private currParticleOpacity = 0.3;
-  private targetWeatherSpeed = 0.7;
-  private currWeatherSpeed = 0.7;
-  private targetWindX = 0.25;
-  private currWindX = 0.25;
-  private currStorminess = 0;
-  private landmarkBeacons: Array<{
-    group: THREE.Group;
-    ring: THREE.Mesh;
-    beacon?: THREE.Mesh;
-    landmark: Landmark;
-  }> = [];
-  private regionAnchors: Array<{ pos: THREE.Vector3; region: RegionLabel }> = [];
-  private weatherPoints: THREE.Points | null = null;
-  private weatherVelocities: Float32Array | null = null;
-  private currentWorld: WorldMap | null = null;
+  private traveller: THREE.Mesh | null = null;
+  private travellerLight: THREE.PointLight | null = null;
+  private particlePoints: THREE.Points | null = null;
+  private particleBasePositions: Float32Array | null = null;
+  private heroCores: Array<{ asset: string; core?: THREE.Mesh; light?: THREE.PointLight; baseGlow: number }> = [];
+  private regionAnchors: Array<{ pos: THREE.Vector3; region: PlacedRegion }> = [];
+  private landmarkAnchors: Array<{ pos: THREE.Vector3; landmark: PlacedLandmark }> = [];
+  private currentWorld: BuiltWorld | null = null;
+  private pathCurve: THREE.CatmullRomCurve3 | null = null;
 
   private viewMode: ViewMode = '2.5d';
-  private quality: QualityMode = 'high';
+  private reducedMotion = false;
   private rafId: number | null = null;
   private disposed = false;
 
-  // Camera orbit / pan / zoom state
-  private targetElevation = 0.72;
-  private currentElevation = 0.72;
+  private targetElevation = 0.68;
+  private currentElevation = 0.68;
   private targetAzimuth = Math.PI * 0.25;
   private currentAzimuth = Math.PI * 0.25;
   private targetZoom = 1.05;
@@ -91,38 +72,36 @@ export class SoundcraftEngine {
   private targetPanZ = 0;
   private autoOrbit = true;
 
-  // Pointer drag state
   private isDragging = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
 
-  private getAudioFrame: () => LiveAudioFrame;
+  private getPlayback: () => LivePlaybackState;
   private callbacks: EngineCallbacks;
 
-  // Scratch objects to avoid GC in animation loop
   private readonly scratchVec = new THREE.Vector3();
   private readonly scratchMat = new THREE.Matrix4();
   private readonly scratchQuat = new THREE.Quaternion();
   private readonly scratchScale = new THREE.Vector3();
-  private readonly scratchColor = new THREE.Color();
   private readonly scratchYAxis = new THREE.Vector3(0, 1, 0);
 
   private clockTime = 0;
   private lastFrameTime = performance.now();
   private fpsFrames = 0;
   private fpsLastReport = performance.now();
+  private lastProjectionTime = 0;
+  private lastSection: SectionType | null = null;
   private width = 1;
   private height = 1;
   private frustumSize = 26.5;
-  private lastProjectionTime = 0;
 
   constructor(
     container: HTMLElement,
-    getAudioFrame: () => LiveAudioFrame,
+    getPlayback: () => LivePlaybackState,
     callbacks: EngineCallbacks = {}
   ) {
     this.container = container;
-    this.getAudioFrame = getAudioFrame;
+    this.getPlayback = getPlayback;
     this.callbacks = callbacks;
 
     this.width = Math.max(1, container.clientWidth);
@@ -139,13 +118,12 @@ export class SoundcraftEngine {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
-
+    this.renderer.toneMappingExposure = 1.06;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#182436');
-    this.scene.fog = new THREE.FogExp2('#182436', 0.003);
+    this.scene.background = new THREE.Color('#1a2234');
+    this.scene.fog = new THREE.FogExp2('#1a2234', 0.004);
 
     const aspect = this.width / this.height;
     this.camera = new THREE.OrthographicCamera(
@@ -154,30 +132,26 @@ export class SoundcraftEngine {
       this.frustumSize / 2,
       -this.frustumSize / 2,
       0.1,
-      120
+      140
     );
 
-    this.ambientLight = new THREE.HemisphereLight('#c4d4e4', '#2c3947', 0.95);
-    this.scene.add(this.ambientLight);
-
-    this.sunLight = new THREE.DirectionalLight('#fff9ef', 1.65);
-    this.sunLight.position.set(14, 22, 12);
+    this.ambientLight = new THREE.HemisphereLight('#d4e2f0', '#334155', 0.95);
+    this.sunLight = new THREE.DirectionalLight('#fff8eb', 1.6);
+    this.sunLight.position.set(16, 26, 14);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 60;
-    const sc = 12;
+    this.sunLight.shadow.camera.far = 70;
+    const sc = 15;
     this.sunLight.shadow.camera.left = -sc;
     this.sunLight.shadow.camera.right = sc;
     this.sunLight.shadow.camera.top = sc;
     this.sunLight.shadow.camera.bottom = -sc;
     this.sunLight.shadow.bias = -0.0008;
-    this.scene.add(this.sunLight);
 
-    // Soft side fill light opposite the sun so vertical cutaway strata never crush to black
-    const fillLight = new THREE.DirectionalLight('#cbd5e1', 0.58);
-    fillLight.position.set(-16, 10, -14);
-    this.scene.add(fillLight);
+    const fillLight = new THREE.DirectionalLight('#cbd5e1', 0.56);
+    fillLight.position.set(-18, 11, -14);
+    this.scene.add(this.ambientLight, this.sunLight, fillLight);
 
     this.worldGroup = new THREE.Group();
     this.scene.add(this.worldGroup);
@@ -212,12 +186,12 @@ export class SoundcraftEngine {
     this.lastPointerY = e.clientY;
 
     if (this.viewMode === '2d' || e.shiftKey) {
-      const panFactor = 0.022 / this.currentZoom;
-      this.targetPanX = Math.max(-6, Math.min(6, this.targetPanX - dx * panFactor));
-      this.targetPanZ = Math.max(-6, Math.min(6, this.targetPanZ - dy * panFactor));
+      const f = 0.025 / this.currentZoom;
+      this.targetPanX = Math.max(-8, Math.min(8, this.targetPanX - dx * f));
+      this.targetPanZ = Math.max(-8, Math.min(8, this.targetPanZ - dy * f));
     } else {
       this.targetAzimuth -= dx * 0.0065;
-      this.targetElevation = Math.max(0.32, Math.min(1.42, this.targetElevation + dy * 0.005));
+      this.targetElevation = Math.max(0.28, Math.min(1.42, this.targetElevation + dy * 0.005));
     }
   };
 
@@ -227,8 +201,7 @@ export class SoundcraftEngine {
 
   private onWheel = (e: WheelEvent): void => {
     e.preventDefault();
-    const factor = e.deltaY > 0 ? 0.92 : 1.08;
-    this.targetZoom = Math.max(0.55, Math.min(2.8, this.targetZoom * factor));
+    this.targetZoom = Math.max(0.55, Math.min(3.0, this.targetZoom * (e.deltaY > 0 ? 0.92 : 1.08)));
   };
 
   private onResize = (): void => {
@@ -245,9 +218,6 @@ export class SoundcraftEngine {
 
   public setViewMode(mode: ViewMode): void {
     this.viewMode = mode;
-    if (this.currentWorld) {
-      this.scene.fog = new THREE.FogExp2(this.currentWorld.palette.fog, mode === '2d' ? 0.0 : 0.003);
-    }
     if (mode === '2d') {
       this.targetElevation = Math.PI / 2 - 0.015;
       this.targetAzimuth = 0;
@@ -260,20 +230,14 @@ export class SoundcraftEngine {
       this.targetAzimuth = Math.PI * 0.25;
       this.targetPanX = 0;
       this.targetPanZ = 0;
-      this.targetZoom = 1.08;
-      this.autoOrbit = true;
+      this.targetZoom = 1.05;
+      this.autoOrbit = !this.reducedMotion;
     }
   }
 
-  public setQuality(quality: QualityMode): void {
-    this.quality = quality;
-    const dpr = quality === 'high' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.shadowMap.enabled = quality === 'high';
-    this.renderer.shadowMap.needsUpdate = true;
-    if (this.currentWorld) {
-      this.setWorld(this.currentWorld);
-    }
+  public setReducedMotion(enabled: boolean): void {
+    this.reducedMotion = enabled;
+    if (enabled) this.autoOrbit = false;
   }
 
   public resetCamera(): void {
@@ -290,11 +254,8 @@ export class SoundcraftEngine {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
         obj.geometry?.dispose();
         const mat = obj.material;
-        if (Array.isArray(mat)) {
-          mat.forEach((m) => m.dispose());
-        } else {
-          mat?.dispose();
-        }
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else mat?.dispose();
       }
     });
     this.worldGroup.clear();
@@ -303,191 +264,47 @@ export class SoundcraftEngine {
       this.heightTexture = null;
     }
     this.waterMaterial = null;
-    this.heroVisual = null;
-    this.boltLine = null;
-    this.boltLight = null;
-    this.landmarkBeacons = [];
+    this.traveller = null;
+    this.travellerLight = null;
+    this.particlePoints = null;
+    this.particleBasePositions = null;
+    this.heroCores = [];
     this.regionAnchors = [];
-    this.weatherPoints = null;
-    this.weatherVelocities = null;
+    this.landmarkAnchors = [];
+    this.pathCurve = null;
   }
 
-  public setWorld(world: WorldMap): void {
+  private toWorldY(hVal: number, waterLevel: number): number {
+    return (hVal - waterLevel) * HEIGHT_SCALE;
+  }
+
+  public setWorld(world: BuiltWorld): void {
     this.clearWorld();
     this.currentWorld = world;
-    const p = world.palette;
+    const { resolution: res, heights, waterLevel, palette, spec } = world;
 
-    // Clean neutral lighting so biome colors stay crisp and true
-    this.baseSkyColor.set(p.sky);
-    this.currentSkyColor.copy(this.baseSkyColor);
-    this.scene.background = this.currentSkyColor;
-    this.scene.fog = new THREE.FogExp2(p.fog, this.viewMode === '2d' ? 0.0 : 0.003);
-    this.sunLight.color.set('#fff9ef');
-    this.ambientLight.color.set('#c4d4e4');
-    this.ambientLight.groundColor.set('#2c3947');
+    this.scene.background = new THREE.Color(palette.sky);
+    const fogDensity = this.viewMode === '2d' ? 0.0 : 0.002 + (1 - spec.global.B) * 0.0065;
+    this.scene.fog = new THREE.FogExp2(palette.fog, fogDensity);
 
-    // 1. Single Terrain Mesh with Vertex Colors + Subtle Contour Rings
-    const res = world.resolution;
+    // 1. Terrain mesh with OKLCH vertex colors
     const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, res - 1, res - 1);
     geo.rotateX(-Math.PI / 2);
-
     const posAttr = geo.attributes.position as THREE.BufferAttribute;
-    const colors = new Float32Array(posAttr.count * 3);
-
-    const biomeColors = [
-      new THREE.Color(p.deepWater),
-      new THREE.Color(p.shallowWater),
-      new THREE.Color(p.sand),
-      new THREE.Color(p.meadow),
-      new THREE.Color(p.forest),
-      new THREE.Color(p.highland),
-      new THREE.Color(p.rock),
-      new THREE.Color(p.snow),
-      new THREE.Color(p.volcanic),
-    ];
-
-    const yScale = world.elevationScale * 2.5;
     const texData = new Uint8Array(res * res * 4);
 
-    // Unified visual-only terrain blending on a cloned height buffer so every
-    // centerpiece sits flush and merges seamlessly into the earth (Stage 1 stays pure!)
-    const renderHeights = new Float32Array(world.heights);
-    const volcanicMask = new Float32Array(res * res);
-    const plazaMask = new Float32Array(res * res);
-    const heroKind = world.hero?.kind;
-
-    if (world.hero) {
-      const hx = world.hero.x;
-      const hz = world.hero.z;
-
-      if (heroKind === 'volcano') {
-        const outerR = 0.21;
-        const rimH = Math.min(1.0, Math.max(world.hero.height + 0.16, 0.92));
-        const pitH = rimH - 0.19;
-        for (let gz = 0; gz < res; gz++) {
-          const nz = gz / (res - 1) - 0.5;
-          for (let gx = 0; gx < res; gx++) {
-            const nx = gx / (res - 1) - 0.5;
-            const d = Math.hypot(nx - hx, nz - hz);
-            if (d >= outerR) continue;
-            const idx = gz * res + gx;
-            const u = d / outerR;
-            if (u <= 0.26) {
-              const innerT = u / 0.26;
-              renderHeights[idx] = pitH + (rimH - pitH) * (innerT * innerT);
-              volcanicMask[idx] = 1.0;
-            } else {
-              const slopeT = (u - 0.26) / 0.74;
-              const smooth = Math.pow(1 - slopeT, 1.85);
-              renderHeights[idx] = renderHeights[idx] * (1 - smooth) + rimH * smooth;
-              volcanicMask[idx] = Math.min(1, smooth * 1.25);
-            }
-          }
-        }
-      } else if (
-        heroKind === 'skyline_city' ||
-        heroKind === 'citadel' ||
-        heroKind === 'village' ||
-        heroKind === 'alpine_sanctuary' ||
-        heroKind === 'monolith_ring' ||
-        heroKind === 'radio_tower' ||
-        heroKind === 'giant_tree'
-      ) {
-        const flatR = heroKind === 'skyline_city' || heroKind === 'village' ? 0.068 : 0.048;
-        const blendR = flatR + 0.065;
-        const targetH = Math.max(world.seaLevel + 0.06, world.hero.height);
-        for (let gz = 0; gz < res; gz++) {
-          const nz = gz / (res - 1) - 0.5;
-          for (let gx = 0; gx < res; gx++) {
-            const nx = gx / (res - 1) - 0.5;
-            const d = Math.hypot(nx - hx, nz - hz);
-            if (d >= blendR) continue;
-            const idx = gz * res + gx;
-            if (d <= flatR) {
-              renderHeights[idx] = targetH;
-              plazaMask[idx] = 1.0;
-            } else {
-              const t = (d - flatR) / (blendR - flatR);
-              const smooth = 1 - t * t * (3 - 2 * t);
-              renderHeights[idx] = renderHeights[idx] * (1 - smooth) + targetH * smooth;
-              plazaMask[idx] = smooth;
-            }
-          }
-        }
-      }
-    }
-
-    const lavaRimColor = new THREE.Color('#ff5519');
-    const basaltColor = new THREE.Color('#2c2226');
-    const plazaTint =
-      heroKind === 'skyline_city' || heroKind === 'radio_tower'
-        ? new THREE.Color('#475569')
-        : heroKind === 'giant_tree'
-        ? new THREE.Color(p.forest).lerp(new THREE.Color(p.meadow), 0.35)
-        : heroKind === 'village'
-        ? new THREE.Color(p.sand).lerp(new THREE.Color(p.meadow), 0.45)
-        : new THREE.Color(p.rock).lerp(new THREE.Color('#cbd5e1'), 0.25);
-    const crystalGroundColor = new THREE.Color(p.accent).lerp(new THREE.Color(p.rock), 0.55);
-    const hasCrystalSpire = heroKind === 'crystal_spire';
-    const chx = world.hero?.x ?? 0;
-    const chz = world.hero?.z ?? 0;
-
     for (let i = 0; i < posAttr.count; i++) {
-      const h = renderHeights[i];
-      const biome = world.biomes[i];
-      const y = (h - world.seaLevel) * yScale;
-      posAttr.setY(i, Math.max(-0.55, y));
-
-      const hv = Math.max(0, Math.min(255, Math.round(h * 255)));
-      texData[i * 4] = hv;
-      texData[i * 4 + 1] = hv;
-      texData[i * 4 + 2] = hv;
+      const hv = heights[i];
+      posAttr.setY(i, Math.max(SLAB_BASE_Y + 0.3, this.toWorldY(hv, waterLevel)));
+      const b = Math.max(0, Math.min(255, Math.round(Math.max(0, Math.min(1, hv)) * 255)));
+      texData[i * 4] = b;
+      texData[i * 4 + 1] = b;
+      texData[i * 4 + 2] = b;
       texData[i * 4 + 3] = 255;
-
-      const baseCol = biomeColors[biome] ?? biomeColors[BIOME_INDEX.meadow];
-      this.scratchColor.copy(baseCol);
-
-      if (h > world.seaLevel) {
-        const contour = Math.abs(((h * 18) % 1) - 0.5);
-        if (contour < 0.035) {
-          this.scratchColor.multiplyScalar(0.84);
-        } else {
-          this.scratchColor.multiplyScalar(0.92 + h * 0.18);
-        }
-      }
-
-      const vm = volcanicMask[i];
-      if (vm > 0.01) {
-        this.scratchColor.lerp(basaltColor, Math.min(1, vm * 0.92));
-        if (vm > 0.92) {
-          this.scratchColor.lerp(lavaRimColor, (vm - 0.92) * 5.0);
-        }
-      }
-
-      const pm = plazaMask[i];
-      if (pm > 0.01) {
-        this.scratchColor.lerp(plazaTint, pm * 0.62);
-      }
-
-      // Soft mineral sheen blending crystal_spire naturally into surrounding rock
-      if (hasCrystalSpire) {
-        const vx = (i % res) / (res - 1) - 0.5;
-        const vz = Math.floor(i / res) / (res - 1) - 0.5;
-        const cd = Math.hypot(vx - chx, vz - chz);
-        if (cd < 0.12) {
-          const glowT = Math.pow(1 - cd / 0.12, 1.8) * 0.65;
-          this.scratchColor.lerp(crystalGroundColor, glowT);
-        }
-      }
-
-      colors[i * 3] = this.scratchColor.r;
-      colors[i * 3 + 1] = this.scratchColor.g;
-      colors[i * 3 + 2] = this.scratchColor.b;
     }
 
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(world.colors, 3));
     geo.computeVertexNormals();
-
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.88,
@@ -497,10 +314,10 @@ export class SoundcraftEngine {
     });
     const terrainMesh = new THREE.Mesh(geo, terrainMat);
     terrainMesh.receiveShadow = true;
-    terrainMesh.castShadow = this.quality === 'high';
+    terrainMesh.castShadow = true;
     this.worldGroup.add(terrainMesh);
 
-    // Compact heightmap DataTexture for animated shoreline foam
+    // Heightmap texture for shoreline foam shader
     const heightTex = new THREE.DataTexture(texData, res, res, THREE.RGBAFormat);
     heightTex.magFilter = THREE.LinearFilter;
     heightTex.minFilter = THREE.LinearFilter;
@@ -509,82 +326,8 @@ export class SoundcraftEngine {
     heightTex.needsUpdate = true;
     this.heightTexture = heightTex;
 
-    // 2. River / lava-fed flow hugging the MORPHED renderHeights (never pokes through volcano!)
-    if (world.river.length > 3) {
-      const hasVolcano = world.hero?.kind === 'volcano';
-      const hx = world.hero?.x ?? 0;
-      const hz = world.hero?.z ?? 0;
-      const rimDist = 0.055; // inner caldera edge in normalized coords
-
-      let filtered = world.river;
-      if (hasVolcano) {
-        filtered = world.river.filter((pt) => Math.hypot(pt.x - hx, pt.z - hz) >= 0.1);
-        // Smoothly bridge from the outer caldera rim down toward the first outside river point
-        if (filtered.length >= 2) {
-          const first = filtered[0];
-          const dx = first.x - hx;
-          const dz = first.z - hz;
-          const len = Math.hypot(dx, dz) || 0.01;
-          const ux = dx / len;
-          const uz = dz / len;
-          const bridge: Array<{ x: number; z: number }> = [
-            { x: hx + ux * rimDist, z: hz + uz * rimDist },
-            { x: hx + ux * (rimDist + 0.025), z: hz + uz * (rimDist + 0.025) },
-          ];
-          filtered = [...bridge, ...filtered];
-        }
-      }
-
-      if (filtered.length > 3) {
-        const riverPts = filtered.map((pt) => {
-          const gx = Math.max(0, Math.min(res - 1, Math.round((pt.x + 0.5) * (res - 1))));
-          const gz = Math.max(0, Math.min(res - 1, Math.round((pt.z + 0.5) * (res - 1))));
-          const h = renderHeights[gz * res + gx];
-          const y = Math.max(0.05, (h - world.seaLevel) * yScale + 0.075);
-          return new THREE.Vector3(pt.x * WORLD_SIZE, y, pt.z * WORLD_SIZE);
-        });
-        const curve = new THREE.CatmullRomCurve3(riverPts);
-        const tubeGeo = new THREE.TubeGeometry(curve, Math.max(20, riverPts.length * 3), 0.1, 6, false);
-        // Slightly flatten vertically so it reads as a stream, not a round pipe
-        const tPos = tubeGeo.attributes.position as THREE.BufferAttribute;
-        const tCol = new Float32Array(tPos.count * 3);
-        const hotCol = new THREE.Color('#ff5a1f');
-        const coolCol = new THREE.Color(p.shallowWater).lerp(new THREE.Color('#ffffff'), 0.14);
-        const cTmp = new THREE.Color();
-
-        for (let i = 0; i < tPos.count; i++) {
-          const vx = tPos.getX(i);
-          const vz = tPos.getZ(i);
-          const nx = vx / WORLD_SIZE;
-          const nz = vz / WORLD_SIZE;
-          if (hasVolcano) {
-            const d = Math.hypot(nx - hx, nz - hz);
-            const coolT = Math.max(0, Math.min(1, (d - 0.05) / 0.17));
-            cTmp.copy(hotCol).lerp(coolCol, coolT);
-          } else {
-            cTmp.copy(coolCol);
-          }
-          tCol[i * 3] = cTmp.r;
-          tCol[i * 3 + 1] = cTmp.g;
-          tCol[i * 3 + 2] = cTmp.b;
-        }
-        tubeGeo.setAttribute('color', new THREE.BufferAttribute(tCol, 3));
-
-        const riverMat = new THREE.MeshStandardMaterial({
-          vertexColors: true,
-          roughness: 0.22,
-          metalness: 0.12,
-          emissive: hasVolcano ? '#3b150a' : p.shallowWater,
-          emissiveIntensity: 0.35,
-        });
-        const riverMesh = new THREE.Mesh(tubeGeo, riverMat);
-        this.worldGroup.add(riverMesh);
-      }
-    }
-
-    // 3. GPU-Animated Water Plane BOUNDED cleanly to the diorama cube
-    const waterSegs = this.quality === 'high' ? 52 : 24;
-    const waterGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, waterSegs, waterSegs);
+    // 2. Water plane (with OKLCH palette & sRGB/tonemap includes)
+    const waterGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 48, 48);
     this.waterMaterial = new THREE.ShaderMaterial({
       vertexShader: WATER_VERTEX_SHADER,
       fragmentShader: WATER_FRAGMENT_SHADER,
@@ -594,10 +337,10 @@ export class SoundcraftEngine {
         uBass: { value: 0 },
         uEnergy: { value: 0 },
         uHeightMap: { value: heightTex },
-        uSeaLevel: { value: world.seaLevel },
+        uSeaLevel: { value: waterLevel },
         uWorldSize: { value: WORLD_SIZE },
-        uDeepColor: { value: new THREE.Color(p.deepWater) },
-        uShallowColor: { value: new THREE.Color(p.shallowWater) },
+        uDeepColor: { value: new THREE.Color(palette.deepWater) },
+        uShallowColor: { value: new THREE.Color(palette.shallowWater) },
       },
     });
     const waterMesh = new THREE.Mesh(waterGeo, this.waterMaterial);
@@ -605,262 +348,213 @@ export class SoundcraftEngine {
     waterMesh.position.y = 0;
     this.worldGroup.add(waterMesh);
 
-    // 3b. Diorama Cube Cutaway Walls (layered geological strata + water slice + bottom cap)
-    this.buildCubeFrame(world, yScale, renderHeights);
+    // 3. Solid geological strata cutaway slab + perimeter-clipped water slice
+    this.buildSlabWalls(world);
 
-    // 4. Instanced Props
-    this.buildInstancedProps(world, yScale);
-
-    // 4b. Optional Hero Centerpiece (for volcano, seat directly inside the carved caldera!)
-    const accentCol = new THREE.Color(p.accent);
-    if (world.hero) {
-      let heroY =
-        world.hero.kind === 'sunken_arch' || world.hero.kind === 'sunken_city'
-          ? 0.0
-          : Math.max(0.08, (world.hero.height - world.seaLevel) * yScale);
-      if (world.hero.kind === 'volcano') {
-        const gx = Math.max(0, Math.min(res - 1, Math.round((world.hero.x + 0.5) * (res - 1))));
-        const gz = Math.max(0, Math.min(res - 1, Math.round((world.hero.z + 0.5) * (res - 1))));
-        heroY = Math.max(0.2, (renderHeights[gz * res + gx] - world.seaLevel) * yScale);
-      }
-      this.heroVisual = createHeroStructure(world.hero.kind, accentCol, this.quality === 'high');
-      this.heroVisual.group.position.set(
-        world.hero.x * WORLD_SIZE,
-        heroY,
-        world.hero.z * WORLD_SIZE
+    // 4. Path spline through section order + bridges over deep water
+    if (world.pathPoints.length >= 2) {
+      const pts3 = world.pathPoints.map(
+        (pt) => new THREE.Vector3(pt.x * (WORLD_SIZE / 2), Math.max(0.08, this.toWorldY(pt.z, waterLevel) + 0.14), pt.y * (WORLD_SIZE / 2))
       );
-      this.worldGroup.add(this.heroVisual.group);
-    }
-
-    // 5. Distinct Procedural 3D Landmark Models
-    const orderedLandmarks = [...world.landmarks].sort((a, b) => a.t - b.t);
-    const trailPts: THREE.Vector3[] = [];
-
-    for (const lm of orderedLandmarks) {
-      const y = Math.max(0.08, (lm.height - world.seaLevel) * yScale);
-      const lx = lm.x * WORLD_SIZE;
-      const lz = lm.z * WORLD_SIZE;
-
-      const built = createLandmarkMesh(lm.kind, accentCol, lm.intensity, this.quality === 'high');
-      built.group.position.set(lx, y, lz);
-      this.worldGroup.add(built.group);
-      this.landmarkBeacons.push({
-        group: built.group,
-        ring: built.ring,
-        beacon: built.beacon,
-        landmark: lm,
-      });
-
-      trailPts.push(new THREE.Vector3(lx, y + 0.14, lz));
-    }
-
-    // 6. Dashed Song-Journey Trail draped over the terrain
-    if (trailPts.length >= 2) {
-      const smoothCurve = new THREE.CatmullRomCurve3(trailPts);
-      const sampled = smoothCurve.getPoints(trailPts.length * 14).map((pt) => {
-        const nx = pt.x / WORLD_SIZE;
-        const nz = pt.z / WORLD_SIZE;
-        const gx = Math.max(0, Math.min(res - 1, Math.round((nx + 0.5) * (res - 1))));
-        const gz = Math.max(0, Math.min(res - 1, Math.round((nz + 0.5) * (res - 1))));
-        const h = world.heights[gz * res + gx];
-        const terrainY = Math.max(0.06, (h - world.seaLevel) * yScale + 0.16);
-        return new THREE.Vector3(pt.x, Math.max(terrainY, pt.y * 0.2 + terrainY * 0.8), pt.z);
-      });
-      const trailGeo = new THREE.BufferGeometry().setFromPoints(sampled);
-      const trailMat = new THREE.LineDashedMaterial({
+      this.pathCurve = new THREE.CatmullRomCurve3(pts3);
+      const sampled = this.pathCurve.getPoints(pts3.length * 2);
+      const pathGeo = new THREE.BufferGeometry().setFromPoints(sampled);
+      const pathMat = new THREE.LineDashedMaterial({
         color: '#fef3c7',
-        dashSize: 0.36,
-        gapSize: 0.22,
+        dashSize: 0.35,
+        gapSize: 0.2,
         transparent: true,
-        opacity: 0.82,
+        opacity: 0.86,
       });
-      const trailLine = new THREE.Line(trailGeo, trailMat);
-      trailLine.computeLineDistances();
-      this.worldGroup.add(trailLine);
+      const line = new THREE.Line(pathGeo, pathMat);
+      line.computeLineDistances();
+      this.worldGroup.add(line);
+
+      // Bridges over deep water
+      const bridgeMat = new THREE.MeshStandardMaterial({ color: '#7c5338', roughness: 0.9, flatShading: true });
+      for (const br of world.bridges) {
+        const bGeo = new THREE.BoxGeometry(Math.max(0.55, br.length * (WORLD_SIZE / 2)), 0.1, 0.36);
+        const bm = new THREE.Mesh(bGeo, bridgeMat);
+        bm.position.set(br.x * (WORLD_SIZE / 2), 0.14, br.y * (WORLD_SIZE / 2));
+        bm.rotation.y = -br.angle;
+        bm.castShadow = true;
+        this.worldGroup.add(bm);
+      }
+
+      // Playback Traveller marker moving along the path synced to audio currentTime
+      const tGeo = new THREE.OctahedronGeometry(0.24, 0);
+      const tMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+      this.traveller = new THREE.Mesh(tGeo, tMat);
+      this.traveller.position.copy(pts3[0]);
+      this.worldGroup.add(this.traveller);
+
+      this.travellerLight = new THREE.PointLight('#fde047', 6, 6, 1.3);
+      this.traveller.add(this.travellerLight);
     }
 
-    // 7. Store region label anchors
-    this.regionAnchors = world.regions.map((region) => ({
-      region,
+    // 5. Poisson-disc instanced props
+    this.buildInstancedProps(world);
+
+    // 6. Hero landmarks on flattened pads
+    const accentCol = new THREE.Color(palette.accent);
+    for (const lm of world.landmarks) {
+      if (lm.asset === 'none') continue;
+      const lx = lm.x * (WORLD_SIZE / 2);
+      const lz = lm.y * (WORLD_SIZE / 2);
+      const ly = Math.max(0.06, this.toWorldY(lm.z, waterLevel));
+      const built = createHeroStructure(lm.asset, accentCol, true);
+      built.group.position.set(lx, ly, lz);
+      this.worldGroup.add(built.group);
+      this.heroCores.push({
+        asset: lm.asset,
+        core: built.core,
+        light: built.glowLight,
+        baseGlow: built.baseGlowIntensity ?? 12,
+      });
+      this.landmarkAnchors.push({
+        landmark: lm,
+        pos: new THREE.Vector3(lx, ly + 2.1, lz),
+      });
+    }
+
+    // 7. Region label anchors
+    this.regionAnchors = world.regions.map((r) => ({
+      region: r,
       pos: new THREE.Vector3(
-        region.x * WORLD_SIZE,
-        Math.max(0.3, (region.height - world.seaLevel) * yScale + 0.45),
-        region.z * WORLD_SIZE
+        r.x * (WORLD_SIZE / 2),
+        Math.max(0.45, this.toWorldY(r.heightAtCenter, waterLevel) + 0.65),
+        r.y * (WORLD_SIZE / 2)
       ),
     }));
 
-    // 8. Weather particles
-    this.activeWeather = world.weather;
-    this.activeWeatherLabel = world.weatherTimeline[0]?.label ?? world.weather;
-    this.callbacks.onActiveWeatherChange?.(this.activeWeather, this.activeWeatherLabel);
-    this.buildWeather(world);
+    // 8. Soft circular particles (dynamic count driven by L(t))
+    this.buildParticles(world);
 
     this.renderer.shadowMap.needsUpdate = true;
-    this.projectOverlays(true);
+    this.projectLabels(true);
   }
 
-  private buildCubeFrame(world: WorldMap, yScale: number, renderHeights: Float32Array): void {
-    const res = world.resolution;
+  private buildSlabWalls(world: BuiltWorld): void {
+    const { resolution: res, heights, waterLevel, palette } = world;
     const half = WORLD_SIZE / 2;
     const positions: number[] = [];
     const colors: number[] = [];
-
-    // Crisp museum-diorama geological strata (never crushes to black!)
-    const strataTop = new THREE.Color('#8c664a');    // warm topsoil / clay
-    const strataMid1 = new THREE.Color('#b08d69');   // sandstone band
-    const strataMid2 = new THREE.Color('#78716c');   // warm shale
-    const strataLow = new THREE.Color('#57534e');    // deep bedrock
-    const deepEarth = new THREE.Color('#3f4650');    // bottom slab
-
-    const sampleStrata = (y: number, target: THREE.Color): void => {
-      const band = Math.max(0, Math.min(1, (y - CUBE_BASE_Y) / 4.2));
-      if (band > 0.72) target.copy(strataTop).lerp(strataMid1, (1 - band) / 0.28);
-      else if (band > 0.48) target.copy(strataMid1).lerp(strataMid2, (0.72 - band) / 0.24);
-      else if (band > 0.22) target.copy(strataMid2).lerp(strataLow, (0.48 - band) / 0.26);
-      else target.copy(strataLow).lerp(deepEarth, (0.22 - band) / 0.22);
-    };
-
-    const colTopA = new THREE.Color();
-    const colTopB = new THREE.Color();
-    const colMidA = new THREE.Color();
-    const colMidB = new THREE.Color();
-
-    const getTerrainY = (gx: number, gz: number) =>
-      Math.max(-0.55, (renderHeights[gz * res + gx] - world.seaLevel) * yScale);
-
-    // Subdivide each vertical wall strip into 3 strata segments for smooth horizontal bands
-    const layers = 3;
-    const pushWall = (
-      x0: number, z0: number, y0: number,
-      x1: number, z1: number, y1: number
-    ) => {
-      for (let l = 0; l < layers; l++) {
-        const f0 = l / layers;
-        const f1 = (l + 1) / layers;
-        const yaTop = y0 + (CUBE_BASE_Y - y0) * f0;
-        const yaBot = y0 + (CUBE_BASE_Y - y0) * f1;
-        const ybTop = y1 + (CUBE_BASE_Y - y1) * f0;
-        const ybBot = y1 + (CUBE_BASE_Y - y1) * f1;
-
-        sampleStrata(yaTop, colTopA);
-        sampleStrata(ybTop, colTopB);
-        sampleStrata(yaBot, colMidA);
-        sampleStrata(ybBot, colMidB);
-
-        // Triangle 1
-        positions.push(x0, yaTop, z0, x1, ybTop, z1, x0, yaBot, z0);
-        colors.push(colTopA.r, colTopA.g, colTopA.b, colTopB.r, colTopB.g, colTopB.b, colMidA.r, colMidA.g, colMidA.b);
-        // Triangle 2
-        positions.push(x1, ybTop, z1, x1, ybBot, z1, x0, yaBot, z0);
-        colors.push(colTopB.r, colTopB.g, colTopB.b, colMidB.r, colMidB.g, colMidB.b, colMidA.r, colMidA.g, colMidA.b);
-      }
-    };
-
     const waterPositions: number[] = [];
-    const pushWaterSlice = (
-      x0: number, z0: number, y0: number,
-      x1: number, z1: number, y1: number
-    ) => {
-      if (y0 >= 0 && y1 >= 0) return;
-      const b0 = Math.min(0, y0);
-      const b1 = Math.min(0, y1);
-      waterPositions.push(x0, 0, z0, x1, 0, z1, x0, b0, z0);
-      waterPositions.push(x1, 0, z1, x1, b1, z1, x0, b0, z0);
+
+    const strataTop = new THREE.Color('#8c664a');
+    const strataMid1 = new THREE.Color('#b08d69');
+    const strataMid2 = new THREE.Color('#78716c');
+    const strataLow = new THREE.Color('#57534e');
+    const deepEarth = new THREE.Color('#3f4650');
+
+    const sampleStrata = (y: number, out: THREE.Color) => {
+      const band = Math.max(0, Math.min(1, (y - SLAB_BASE_Y) / 4.2));
+      if (band > 0.72) out.copy(strataTop).lerp(strataMid1, (1 - band) / 0.28);
+      else if (band > 0.48) out.copy(strataMid1).lerp(strataMid2, (0.72 - band) / 0.24);
+      else if (band > 0.22) out.copy(strataMid2).lerp(strataLow, (0.48 - band) / 0.26);
+      else out.copy(strataLow).lerp(deepEarth, (0.22 - band) / 0.22);
+    };
+
+    const c0 = new THREE.Color();
+    const c1 = new THREE.Color();
+    const c2 = new THREE.Color();
+    const c3 = new THREE.Color();
+
+    const getY = (gx: number, gz: number) => Math.max(SLAB_BASE_Y + 0.3, this.toWorldY(heights[gz * res + gx], waterLevel));
+    const pushWall = (x0: number, z0: number, y0: number, x1: number, z1: number, y1: number) => {
+      for (let l = 0; l < 3; l++) {
+        const f0 = l / 3;
+        const f1 = (l + 1) / 3;
+        const yaT = y0 + (SLAB_BASE_Y - y0) * f0;
+        const yaB = y0 + (SLAB_BASE_Y - y0) * f1;
+        const ybT = y1 + (SLAB_BASE_Y - y1) * f0;
+        const ybB = y1 + (SLAB_BASE_Y - y1) * f1;
+        sampleStrata(yaT, c0);
+        sampleStrata(ybT, c1);
+        sampleStrata(yaB, c2);
+        sampleStrata(ybB, c3);
+        positions.push(x0, yaT, z0, x1, ybT, z1, x0, yaB, z0);
+        colors.push(c0.r, c0.g, c0.b, c1.r, c1.g, c1.b, c2.r, c2.g, c2.b);
+        positions.push(x1, ybT, z1, x1, ybB, z1, x0, yaB, z0);
+        colors.push(c1.r, c1.g, c1.b, c3.r, c3.g, c3.b, c2.r, c2.g, c2.b);
+      }
+      if (y0 < 0 || y1 < 0) {
+        waterPositions.push(x0, 0, z0, x1, 0, z1, x0, Math.min(0, y0), z0);
+        waterPositions.push(x1, 0, z1, x1, Math.min(0, y1), z1, x0, Math.min(0, y0), z0);
+      }
     };
 
     for (let i = 0; i < res - 1; i++) {
       const u0 = (i / (res - 1)) * WORLD_SIZE - half;
       const u1 = ((i + 1) / (res - 1)) * WORLD_SIZE - half;
-      const f0 = getTerrainY(i, res - 1);
-      const f1 = getTerrainY(i + 1, res - 1);
-      const b0 = getTerrainY(i + 1, 0);
-      const b1 = getTerrainY(i, 0);
-      const r0 = getTerrainY(res - 1, i + 1);
-      const r1 = getTerrainY(res - 1, i);
-      const l0 = getTerrainY(0, i);
-      const l1 = getTerrainY(0, i + 1);
-      // Solid strata cutaway walls
-      pushWall(u0, half, f0, u1, half, f1);
-      pushWall(u1, -half, b0, u0, -half, b1);
-      pushWall(half, u1, r0, half, u0, r1);
-      pushWall(-half, u0, l0, -half, u1, l1);
-      // Water cutaway ONLY where terrain is actually submerged below sea level (y = 0)
-      pushWaterSlice(u0, half + 0.008, f0, u1, half + 0.008, f1);
-      pushWaterSlice(u1, -half - 0.008, b0, u0, -half - 0.008, b1);
-      pushWaterSlice(half + 0.008, u1, r0, half + 0.008, u0, r1);
-      pushWaterSlice(-half - 0.008, u0, l0, -half - 0.008, u1, l1);
+      pushWall(u0, half, getY(i, res - 1), u1, half, getY(i + 1, res - 1));
+      pushWall(u1, -half, getY(i + 1, 0), u0, -half, getY(i, 0));
+      pushWall(half, u1, getY(res - 1, i + 1), half, u0, getY(res - 1, i));
+      pushWall(-half, u0, getY(0, i), -half, u1, getY(0, i + 1));
     }
 
     const wallGeo = new THREE.BufferGeometry();
     wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     wallGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     wallGeo.computeVertexNormals();
-    const wallMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.94,
-      metalness: 0.04,
-      flatShading: true,
-      side: THREE.DoubleSide,
-    });
-    const wallMesh = new THREE.Mesh(wallGeo, wallMat);
-    wallMesh.receiveShadow = true;
-    this.worldGroup.add(wallMesh);
+    this.worldGroup.add(
+      new THREE.Mesh(
+        wallGeo,
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, flatShading: true, side: THREE.DoubleSide })
+      )
+    );
 
-    // Bottom bedrock cap
     const baseGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE);
     baseGeo.rotateX(Math.PI / 2);
-    const baseMat = new THREE.MeshStandardMaterial({ color: deepEarth, roughness: 1, side: THREE.DoubleSide });
-    const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-    baseMesh.position.y = CUBE_BASE_Y;
+    const baseMesh = new THREE.Mesh(
+      baseGeo,
+      new THREE.MeshStandardMaterial({ color: deepEarth, roughness: 1, side: THREE.DoubleSide })
+    );
+    baseMesh.position.y = SLAB_BASE_Y;
     this.worldGroup.add(baseMesh);
 
-    // Exact perimeter-clipped translucent water slice (zero overlap over solid land!)
     if (waterPositions.length > 0) {
       const wsGeo = new THREE.BufferGeometry();
       wsGeo.setAttribute('position', new THREE.Float32BufferAttribute(waterPositions, 3));
       wsGeo.computeVertexNormals();
-      const waterSideMat = new THREE.MeshPhysicalMaterial({
-        color: world.palette.shallowWater,
-        transparent: true,
-        opacity: 0.52,
-        roughness: 0.15,
-        metalness: 0.05,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      const wsMesh = new THREE.Mesh(wsGeo, waterSideMat);
-      this.worldGroup.add(wsMesh);
+      this.worldGroup.add(
+        new THREE.Mesh(
+          wsGeo,
+          new THREE.MeshPhysicalMaterial({
+            color: palette.shallowWater,
+            transparent: true,
+            opacity: 0.55,
+            roughness: 0.15,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
+        )
+      );
     }
-
-    // Remove the floating y=0 box wireframe so nothing draws over the solid strata walls
   }
 
-  private buildInstancedProps(world: WorldMap, yScale: number): void {
-    const p = world.palette;
-    const cap = this.quality === 'high' ? world.props.length : Math.floor(world.props.length * 0.45);
-    const props = world.props.slice(0, cap);
+  private buildInstancedProps(world: BuiltWorld): void {
+    const groups = new Map<PropAssetKind, typeof world.props>();
+    for (const pr of world.props) {
+      const list = groups.get(pr.asset) ?? [];
+      list.push(pr);
+      groups.set(pr.asset, list);
+    }
 
-    const byKind: Record<string, typeof props> = {
-      tree: [],
-      pine: [],
-      rock: [],
-      crystal: [],
-    };
-    for (const pr of props) byKind[pr.kind].push(pr);
-
-    const makeInstanced = (
-      items: typeof props,
+    const makeMesh = (
+      kind: PropAssetKind,
       geo: THREE.BufferGeometry,
       mat: THREE.Material,
-      yOffset: number
+      yOff: number
     ) => {
-      if (items.length === 0) return;
-      const im = new THREE.InstancedMesh(geo, mat, items.length);
-      im.castShadow = this.quality === 'high';
-      im.receiveShadow = this.quality === 'high';
-      items.forEach((pr, idx) => {
-        const y = (pr.y - world.seaLevel) * yScale + yOffset * pr.scale;
-        this.scratchVec.set(pr.x * WORLD_SIZE, y, pr.z * WORLD_SIZE);
+      const list = groups.get(kind);
+      if (!list || list.length === 0) return;
+      const im = new THREE.InstancedMesh(geo, mat, list.length);
+      im.castShadow = true;
+      im.receiveShadow = true;
+      list.forEach((pr, idx) => {
+        const y = this.toWorldY(pr.z, world.waterLevel) + yOff * pr.scale;
+        this.scratchVec.set(pr.x * (WORLD_SIZE / 2), y, pr.y * (WORLD_SIZE / 2));
         this.scratchQuat.setFromAxisAngle(this.scratchYAxis, pr.rotation);
         this.scratchScale.setScalar(pr.scale);
         this.scratchMat.compose(this.scratchVec, this.scratchQuat, this.scratchScale);
@@ -870,439 +564,240 @@ export class SoundcraftEngine {
       this.worldGroup.add(im);
     };
 
-    makeInstanced(
-      byKind.tree,
-      new THREE.DodecahedronGeometry(0.18, 0),
-      new THREE.MeshStandardMaterial({ color: p.forest, roughness: 0.9, flatShading: true }),
-      0.16
-    );
-    makeInstanced(
-      byKind.pine,
-      new THREE.ConeGeometry(0.15, 0.44, 5),
-      new THREE.MeshStandardMaterial({ color: p.forest, roughness: 0.85, flatShading: true }),
-      0.21
-    );
-    makeInstanced(
-      byKind.rock,
-      new THREE.DodecahedronGeometry(0.15, 0),
-      new THREE.MeshStandardMaterial({ color: p.rock, roughness: 0.95, flatShading: true }),
-      0.08
-    );
-    makeInstanced(
-      byKind.crystal,
-      new THREE.OctahedronGeometry(0.14, 0),
-      new THREE.MeshPhysicalMaterial({
-        color: p.accent,
-        emissive: p.accent,
-        emissiveIntensity: 0.72,
-        transparent: true,
-        opacity: 0.78,
-        roughness: 0.1,
-        metalness: 0.1,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.1,
-        flatShading: true,
-      }),
-      0.06
-    );
+    const gCol = new THREE.Color(world.palette.ground).multiplyScalar(0.75);
+    makeMesh('pine', new THREE.ConeGeometry(0.16, 0.48, 5), new THREE.MeshStandardMaterial({ color: gCol, roughness: 0.88, flatShading: true }), 0.22);
+    makeMesh('tree', new THREE.DodecahedronGeometry(0.19, 0), new THREE.MeshStandardMaterial({ color: gCol, roughness: 0.9, flatShading: true }), 0.16);
+    makeMesh('sakura_tree', new THREE.DodecahedronGeometry(0.21, 0), new THREE.MeshStandardMaterial({ color: '#fbcfe8', roughness: 0.8, flatShading: true }), 0.2);
+    makeMesh('flower_field', new THREE.CylinderGeometry(0.18, 0.2, 0.06, 6), new THREE.MeshStandardMaterial({ color: '#f472b6', roughness: 0.75, flatShading: true }), 0.03);
+    makeMesh('rock', new THREE.DodecahedronGeometry(0.15, 0), new THREE.MeshStandardMaterial({ color: world.palette.rock, roughness: 0.95, flatShading: true }), 0.07);
+    makeMesh('ruin_pillar', new THREE.CylinderGeometry(0.06, 0.07, 0.42, 7), new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.9, flatShading: true }), 0.18);
+    makeMesh('lamp_post', new THREE.CylinderGeometry(0.03, 0.04, 0.44, 5), new THREE.MeshBasicMaterial({ color: '#fde68a' }), 0.22);
+    makeMesh('building', new THREE.BoxGeometry(0.28, 0.65, 0.28), new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.5, metalness: 0.4, flatShading: true }), 0.3);
+    makeMesh('crystal', new THREE.OctahedronGeometry(0.14, 0), new THREE.MeshPhysicalMaterial({ color: world.palette.accent, emissive: world.palette.accent, emissiveIntensity: 0.65, transparent: true, opacity: 0.78, roughness: 0.1, clearcoat: 1, flatShading: true }), 0.08);
   }
 
-  private spawnLightningBolt(): void {
-    if (!this.currentWorld) return;
-    // Remove previous bolt if still mounted
-    if (this.boltLine) {
-      this.worldGroup.remove(this.boltLine);
-      this.boltLine.geometry.dispose();
-      (this.boltLine.material as THREE.Material).dispose();
-      this.boltLine = null;
-    }
-    if (this.boltLight) {
-      this.worldGroup.remove(this.boltLight);
-      this.boltLight = null;
-    }
+  private buildParticles(world: BuiltWorld): void {
+    const kind = world.spec.global.particles;
+    if (kind === 'none') return;
 
-    // Strike a real high landmark, hero, or random point on the terrain
-    const yScale = this.currentWorld.elevationScale * 2.5;
-    let tx = (Math.random() - 0.5) * WORLD_SIZE * 0.65;
-    let tz = (Math.random() - 0.5) * WORLD_SIZE * 0.65;
-    let ty = 1.0;
-
-    if (this.currentWorld.hero && Math.random() < 0.45) {
-      tx = this.currentWorld.hero.x * WORLD_SIZE;
-      tz = this.currentWorld.hero.z * WORLD_SIZE;
-      ty = Math.max(0.2, (this.currentWorld.hero.height - this.currentWorld.seaLevel) * yScale);
-    } else if (this.currentWorld.landmarks.length > 0) {
-      const lm =
-        this.currentWorld.landmarks[
-          Math.floor(Math.random() * this.currentWorld.landmarks.length)
-        ];
-      tx = lm.x * WORLD_SIZE;
-      tz = lm.z * WORLD_SIZE;
-      ty = Math.max(0.2, (lm.height - this.currentWorld.seaLevel) * yScale);
-    }
-
-    const skyY = 12.5;
-    const segments = 9;
-    const pts: THREE.Vector3[] = [];
-    for (let i = 0; i <= segments; i++) {
-      const f = i / segments;
-      const jitter = i === 0 || i === segments ? 0 : (1 - Math.abs(f - 0.5)) * 1.15;
-      pts.push(
-        new THREE.Vector3(
-          tx + (Math.random() - 0.5) * jitter,
-          skyY * (1 - f) + ty * f,
-          tz + (Math.random() - 0.5) * jitter
-        )
-      );
-    }
-
-    const geo = new THREE.BufferGeometry().setFromPoints(pts);
-    const mat = new THREE.LineBasicMaterial({
-      color: '#e0f2fe',
-      transparent: true,
-      opacity: 1,
-    });
-    const line = new THREE.Line(geo, mat);
-    this.boltLine = line;
-    this.worldGroup.add(line);
-
-    const flashLight = new THREE.PointLight('#bae6fd', 18, 16);
-    flashLight.position.set(tx, ty + 0.8, tz);
-    this.boltLight = flashLight;
-    this.worldGroup.add(flashLight);
-  }
-
-  private applyWeatherVisuals(weather: WeatherType, instant = false): void {
-    if (!this.currentWorld) return;
-    const color =
-      weather === 'embers'
-        ? '#ff9447'
-        : weather === 'snow'
-        ? '#ffffff'
-        : weather === 'storm' || weather === 'rain'
-        ? '#a7c8eb'
-        : this.currentWorld.palette.sunColor;
-    const size =
-      weather === 'mist'
-        ? 6.5
-        : weather === 'embers'
-        ? 4.2
-        : weather === 'snow'
-        ? 3.8
-        : weather === 'storm' || weather === 'rain'
-        ? 3.2
-        : 2.6;
-    const opacity = weather === 'clear' ? 0.3 : weather === 'mist' ? 0.38 : 0.78;
-    const speed =
-      weather === 'storm' ? 5.2 : weather === 'rain' ? 3.8 : weather === 'embers' ? -1.1 : 0.7;
-    const wind =
-      weather === 'storm' ? 2.1 : weather === 'rain' ? 1.25 : weather === 'embers' ? 0.4 : 0.25;
-
-    this.targetParticleColor.set(color);
-    this.targetParticleSize = size;
-    this.targetParticleOpacity = opacity;
-    this.targetWeatherSpeed = speed;
-    this.targetWindX = wind;
-
-    if (instant) {
-      this.currParticleColor.copy(this.targetParticleColor);
-      this.currParticleSize = size;
-      this.currParticleOpacity = opacity;
-      this.currWeatherSpeed = speed;
-      this.currWindX = wind;
-    }
-  }
-
-  private buildWeather(world: WorldMap): void {
-    const count = this.quality === 'high' ? (world.weather === 'clear' ? 70 : 260) : 90;
-    const positions = new Float32Array(count * 3);
-    const velocities = new Float32Array(count);
-
-    for (let i = 0; i < count; i++) {
-      positions[i * 3] = (Math.random() - 0.5) * WORLD_SIZE * 1.4;
-      positions[i * 3 + 1] = Math.random() * 8 + 0.5;
-      positions[i * 3 + 2] = (Math.random() - 0.5) * WORLD_SIZE * 1.4;
-      velocities[i] = 0.6 + Math.random() * 1.2;
+    const maxCount = 280;
+    const positions = new Float32Array(maxCount * 3);
+    for (let i = 0; i < maxCount; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * WORLD_SIZE;
+      positions[i * 3 + 1] = Math.random() * 9 + 0.5;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * WORLD_SIZE;
     }
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
 
-    const color =
-      world.weather === 'embers'
-        ? '#ff9447'
-        : world.weather === 'snow'
-        ? '#ffffff'
-        : world.weather === 'storm' || world.weather === 'rain'
-        ? '#a7c8eb'
-        : world.palette.sunColor;
-
-    const size =
-      world.weather === 'mist'
-        ? 6.5
-        : world.weather === 'embers'
-        ? 4.2
-        : world.weather === 'snow'
-        ? 3.8
-        : world.weather === 'storm' || world.weather === 'rain'
-        ? 3.2
-        : 2.6;
-    const spriteCanvas = document.createElement('canvas');
-    spriteCanvas.width = 16;
-    spriteCanvas.height = 16;
-    const sCtx = spriteCanvas.getContext('2d');
-    if (sCtx) {
-      const grad = sCtx.createRadialGradient(8, 8, 1, 8, 8, 8);
+    const canvas = document.createElement('canvas');
+    canvas.width = 16;
+    canvas.height = 16;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createRadialGradient(8, 8, 1, 8, 8, 8);
       grad.addColorStop(0, 'rgba(255,255,255,1)');
       grad.addColorStop(1, 'rgba(255,255,255,0)');
-      sCtx.fillStyle = grad;
-      sCtx.fillRect(0, 0, 16, 16);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 16, 16);
     }
-    const spriteTex = new THREE.CanvasTexture(spriteCanvas);
 
+    const color =
+      kind === 'embers' ? '#fb923c' : kind === 'snow' ? '#ffffff' : kind === 'petals' ? '#fbcfe8' : kind === 'rain' ? '#bae6fd' : '#e2e8f0';
     const mat = new THREE.PointsMaterial({
       color,
-      map: spriteTex,
-      size,
+      map: new THREE.CanvasTexture(canvas),
+      size: kind === 'mist' ? 7 : kind === 'snow' ? 4.2 : 3.4,
       transparent: true,
-      opacity: world.weather === 'clear' ? 0.35 : world.weather === 'mist' ? 0.38 : 0.78,
+      opacity: kind === 'mist' ? 0.35 : 0.78,
       sizeAttenuation: false,
       depthWrite: false,
     });
 
-    this.weatherPoints = new THREE.Points(geo, mat);
-    this.weatherVelocities = velocities;
-    this.worldGroup.add(this.weatherPoints);
-    this.applyWeatherVisuals(world.weather, true);
+    this.particlePoints = new THREE.Points(geo, mat);
+    this.particleBasePositions = positions;
+    this.worldGroup.add(this.particlePoints);
   }
 
   private updateCameraTransform(): void {
     const dist = 34;
     const cosE = Math.cos(this.currentElevation);
-    const x = this.panX + Math.sin(this.currentAzimuth) * cosE * dist;
-    const y = Math.sin(this.currentElevation) * dist;
-    const z = this.panZ + Math.cos(this.currentAzimuth) * cosE * dist;
-
-    this.camera.position.set(x, y, z);
+    this.camera.position.set(
+      this.panX + Math.sin(this.currentAzimuth) * cosE * dist,
+      Math.sin(this.currentElevation) * dist,
+      this.panZ + Math.cos(this.currentAzimuth) * cosE * dist
+    );
     this.camera.lookAt(this.panX, 0.35, this.panZ);
     this.camera.zoom = this.currentZoom;
     this.camera.updateProjectionMatrix();
   }
 
-  private projectOverlays(force = false): void {
+  private projectLabels(force = false): void {
     const now = performance.now();
-    if (!force && now - this.lastProjectionTime < 32) return;
+    if (!force && now - this.lastProjectionTime < 36) return;
     this.lastProjectionTime = now;
-
     this.callbacks.onAzimuthChange?.(this.currentAzimuth);
 
-    if (this.callbacks.onLandmarksProjected && this.landmarkBeacons.length > 0) {
-      const items: ProjectedLandmark[] = this.landmarkBeacons.map(({ group, landmark }) => {
-        this.scratchVec.copy(group.position);
-        this.scratchVec.y += 1.25;
-        this.scratchVec.project(this.camera);
-        return {
-          landmark,
-          x: (this.scratchVec.x * 0.5 + 0.5) * this.width,
-          y: (-this.scratchVec.y * 0.5 + 0.5) * this.height,
-          visible: this.scratchVec.z >= -1 && this.scratchVec.z <= 1,
-        };
+    if (!this.callbacks.onLabelsProjected) return;
+    const labels: ProjectedLabel[] = [];
+
+    for (const { region, pos } of this.regionAnchors) {
+      this.scratchVec.copy(pos).project(this.camera);
+      labels.push({
+        id: `rg-${region.type}`,
+        text: region.name,
+        subtext: `${region.type} · ${region.landform}`,
+        kind: 'region',
+        x: (this.scratchVec.x * 0.5 + 0.5) * this.width,
+        y: (-this.scratchVec.y * 0.5 + 0.5) * this.height,
+        visible: this.scratchVec.z >= -1 && this.scratchVec.z <= 1,
       });
-      this.callbacks.onLandmarksProjected(items);
+    }
+    for (const { landmark, pos } of this.landmarkAnchors) {
+      this.scratchVec.copy(pos).project(this.camera);
+      labels.push({
+        id: landmark.id,
+        text: landmark.name,
+        kind: 'landmark',
+        time: landmark.time,
+        x: (this.scratchVec.x * 0.5 + 0.5) * this.width,
+        y: (-this.scratchVec.y * 0.5 + 0.5) * this.height,
+        visible: this.scratchVec.z >= -1 && this.scratchVec.z <= 1,
+      });
     }
 
-    if (this.callbacks.onRegionsProjected && this.regionAnchors.length > 0) {
-      const items: ProjectedRegion[] = this.regionAnchors.map(({ pos, region }) => {
-        this.scratchVec.copy(pos);
-        this.scratchVec.project(this.camera);
-        return {
-          region,
-          x: (this.scratchVec.x * 0.5 + 0.5) * this.width,
-          y: (-this.scratchVec.y * 0.5 + 0.5) * this.height,
-          visible: this.scratchVec.z >= -1 && this.scratchVec.z <= 1,
-        };
-      });
-      this.callbacks.onRegionsProjected(items);
+    // Simple vertical collision nudging so labels never stack
+    labels.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < labels.length; i++) {
+      const prev = labels[i - 1];
+      const curr = labels[i];
+      if (!prev.visible || !curr.visible) continue;
+      if (Math.abs(curr.x - prev.x) < 110 && Math.abs(curr.y - prev.y) < 24) {
+        curr.y = prev.y + 24;
+      }
     }
+
+    this.callbacks.onLabelsProjected(labels);
+  }
+
+  private sampleLoudness(t: number): number {
+    const w = this.currentWorld;
+    if (!w || w.spec.loudness.values.length === 0) return 0.35;
+    const idx = Math.min(w.spec.loudness.values.length - 1, Math.max(0, Math.floor(t * w.spec.loudness.hz)));
+    return w.spec.loudness.values[idx];
+  }
+
+  private computeBeatPulse(t: number): number {
+    const beats = this.currentWorld?.spec.beats;
+    if (!beats || beats.length === 0) return 0;
+    // Find latest beat <= t
+    let lo = 0;
+    let hi = beats.length - 1;
+    let latest = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (beats[mid] <= t) {
+        latest = beats[mid];
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    if (latest < 0) return 0;
+    return Math.exp(-(t - latest) / 0.15);
   }
 
   private loop = (): void => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
-
     if (document.hidden) return;
 
     const now = performance.now();
     const dt = Math.min(0.05, (now - this.lastFrameTime) / 1000);
     this.lastFrameTime = now;
 
-    const audio = this.getAudioFrame();
-    const playProgress = audio.duration > 0 ? audio.currentTime / audio.duration : -1;
+    const playback = this.getPlayback();
+    const world = this.currentWorld;
+    const loud = playback.playing ? this.sampleLoudness(playback.currentTime) : 0.25;
+    const pulse = !this.reducedMotion && playback.playing ? this.computeBeatPulse(playback.currentTime) : 0;
 
-    // Resolve active weather from Gemini's weatherTimeline at current song timestamp
-    if (this.currentWorld && this.currentWorld.weatherTimeline.length > 0) {
-      const tSec = Math.max(0, audio.currentTime);
-      const match =
-        this.currentWorld.weatherTimeline.find((w) => tSec >= w.startSec && tSec < w.endSec) ??
-        this.currentWorld.weatherTimeline[0];
-      if (match.weather !== this.activeWeather || match.label !== this.activeWeatherLabel) {
-        this.activeWeather = match.weather;
-        this.activeWeatherLabel = match.label;
-        this.applyWeatherVisuals(match.weather);
-        this.callbacks.onActiveWeatherChange?.(match.weather, match.label);
+    this.clockTime += dt * (this.reducedMotion ? 0.5 : 1 + loud * 0.4);
+
+    if (this.autoOrbit && !this.reducedMotion && this.viewMode === '2.5d') {
+      this.targetAzimuth += dt * 0.06;
+    }
+    const lf = Math.min(1, dt * 6.5);
+    this.currentElevation += (this.targetElevation - this.currentElevation) * lf;
+    this.currentAzimuth += (this.targetAzimuth - this.currentAzimuth) * lf;
+    this.currentZoom += (this.targetZoom - this.currentZoom) * lf;
+    this.panX += (this.targetPanX - this.panX) * lf;
+    this.panZ += (this.targetPanZ - this.panZ) * lf;
+    this.updateCameraTransform();
+
+    if (this.waterMaterial && world) {
+      this.waterMaterial.uniforms.uTime.value = this.clockTime;
+      this.waterMaterial.uniforms.uBass.value = this.reducedMotion ? 0 : loud * world.spec.global.Lo;
+      this.waterMaterial.uniforms.uEnergy.value = loud;
+    }
+
+    // Move traveller along the section path strictly synced to audio currentTime
+    if (this.traveller && this.pathCurve && world && playback.duration > 0) {
+      const progress = Math.max(0, Math.min(1, playback.currentTime / playback.duration));
+      this.pathCurve.getPointAt(progress, this.traveller.position);
+      this.traveller.position.y += 0.32 + pulse * 0.14;
+      this.traveller.scale.setScalar(1 + pulse * 0.28);
+      if (this.travellerLight) {
+        this.travellerLight.intensity = 5 + pulse * 7;
+      }
+
+      const activeSeg = world.spec.timeline.find(
+        (s) => playback.currentTime >= s.start && playback.currentTime < s.end
+      );
+      const secType = activeSeg?.type ?? null;
+      if (secType !== this.lastSection) {
+        this.lastSection = secType;
+        this.callbacks.onActiveSectionChange?.(secType);
       }
     }
 
-    // Sample current song timeline intensity for dynamic weather/sky progression
-    let sectionIntensity = this.currentWorld?.dna.energy ?? 0.4;
-    if (this.currentWorld && playProgress >= 0 && this.currentWorld.dna.timeline.length > 0) {
-      const tl = this.currentWorld.dna.timeline;
-      const idx = Math.min(tl.length - 1, Math.floor(playProgress * (tl.length - 1)));
-      sectionIntensity = tl[idx].energy * 0.65 + audio.energy * 0.35;
-    }
-
-    this.clockTime += dt * (1 + (audio.playing ? sectionIntensity * 0.95 : 0));
-
-    // Beat-synced lightning strike (3D bolt + sky flash + ground light)
-    if (
-      audio.playing &&
-      this.currentWorld &&
-      (this.activeWeather === 'storm' || this.currentWorld.hero?.kind === 'volcano') &&
-      audio.beat > 0.72 &&
-      sectionIntensity > 0.55 &&
-      now - this.lastLightningTime > 1200
-    ) {
-      this.lightningFlash = 0.85;
-      this.lastLightningTime = now;
-      this.spawnLightningBolt();
-    }
-    this.lightningFlash = Math.max(0, this.lightningFlash - dt * 3.8);
-
-    // Fade out active 3D lightning bolt & impact flash
-    if (this.boltLine) {
-      const mat = this.boltLine.material as THREE.LineBasicMaterial;
-      mat.opacity = Math.max(0, this.lightningFlash * 1.35);
-      if (this.lightningFlash <= 0.02) {
-        this.worldGroup.remove(this.boltLine);
-        this.boltLine.geometry.dispose();
-        mat.dispose();
-        this.boltLine = null;
-      }
-    }
-    if (this.boltLight) {
-      this.boltLight.intensity = Math.max(0, this.lightningFlash * 22);
-      if (this.lightningFlash <= 0.02) {
-        this.worldGroup.remove(this.boltLight);
-        this.boltLight = null;
-      }
-    }
-
-    // Smoothly crossfade weather visuals over ~2.5-3.5s (no jarring snaps!)
-    const weatherLerp = Math.min(1, dt * 0.85);
-    this.currParticleColor.lerp(this.targetParticleColor, weatherLerp);
-    this.currParticleSize += (this.targetParticleSize - this.currParticleSize) * weatherLerp;
-    this.currParticleOpacity += (this.targetParticleOpacity - this.currParticleOpacity) * weatherLerp;
-    this.currWeatherSpeed += (this.targetWeatherSpeed - this.currWeatherSpeed) * weatherLerp;
-    this.currWindX += (this.targetWindX - this.currWindX) * weatherLerp;
-    if (this.weatherPoints) {
-      const wMat = this.weatherPoints.material as THREE.PointsMaterial;
-      wMat.color.copy(this.currParticleColor);
-      wMat.size = this.currParticleSize;
-      wMat.opacity = this.currParticleOpacity;
-    }
-
-    // Only darken the sky dynamically during storm/rain/ember weather (smoothly!)
-    const isDarkWeather =
-      this.activeWeather === 'storm' ||
-      this.activeWeather === 'rain' ||
-      this.activeWeather === 'embers';
-    const targetStorminess =
-      audio.playing && isDarkWeather
-        ? Math.max(0, Math.min(1, (sectionIntensity - 0.42) * 0.85))
-        : 0;
-    this.currStorminess += (targetStorminess - this.currStorminess) * Math.min(1, dt * 0.7);
-    this.currentSkyColor.copy(this.baseSkyColor).lerp(this.stormSkyColor, this.currStorminess * 0.42);
-    if (this.lightningFlash > 0.02) {
-      this.currentSkyColor.lerp(this.scratchColor.set('#dbeafe'), this.lightningFlash * 0.55);
-    }
-    this.scene.background = this.currentSkyColor;
-    if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.copy(this.currentSkyColor);
-      this.scene.fog.density =
-        this.viewMode === '2d' ? 0.0 : 0.002 + this.currStorminess * 0.004;
-    }
-    this.sunLight.intensity = 1.65 - this.currStorminess * 0.32 + this.lightningFlash * 2.4;
-
-    // Animate hero centerpiece (volcano lava, crystal spin, monolith float, lighthouse beam)
-    if (this.heroVisual && this.currentWorld?.hero) {
-      const heroKind = this.currentWorld.hero.kind;
-      if (this.heroVisual.glowLight) {
-        const baseGlow = this.heroVisual.baseGlowIntensity ?? 12;
-        this.heroVisual.glowLight.intensity = baseGlow + audio.bass * 8.0 + audio.beat * 6.0;
-      }
-      if (this.heroVisual.core) {
-        if (heroKind === 'crystal_spire' || heroKind === 'monolith_ring') {
-          this.heroVisual.core.rotation.y += dt * (0.45 + audio.energy * 1.15);
-        } else if (heroKind === 'lighthouse_fort') {
-          this.heroVisual.core.rotation.y += dt * 0.9;
-        } else if (heroKind === 'volcano') {
-          this.heroVisual.core.scale.setScalar(1 + audio.bass * 0.08);
-        } else if (heroKind === 'sunken_arch') {
-          this.heroVisual.core.position.y = 0.55 + Math.sin(this.clockTime * 2.1) * 0.08;
+    // Subtle beat pulse on hero lamps/cores (no jarring flashes!)
+    for (const h of this.heroCores) {
+      if (h.light) h.light.intensity = h.baseGlow + pulse * 6.5;
+      if (h.core) {
+        if (h.asset === 'crystal_spire' || h.asset === 'monolith_ring') {
+          h.core.rotation.y += dt * (this.reducedMotion ? 0.15 : 0.45 + loud * 0.8);
+        } else if (h.asset === 'lighthouse_fort') {
+          h.core.rotation.y += dt * (this.reducedMotion ? 0.25 : 0.85);
         }
       }
     }
 
-    if (this.autoOrbit && this.viewMode === '2.5d') {
-      this.targetAzimuth += dt * 0.08;
-    }
-    const lerpFactor = Math.min(1, dt * 6.5);
-    this.currentElevation += (this.targetElevation - this.currentElevation) * lerpFactor;
-    this.currentAzimuth += (this.targetAzimuth - this.currentAzimuth) * lerpFactor;
-    this.currentZoom += (this.targetZoom - this.currentZoom) * lerpFactor;
-    this.panX += (this.targetPanX - this.panX) * lerpFactor;
-    this.panZ += (this.targetPanZ - this.panZ) * lerpFactor;
-    this.updateCameraTransform();
+    // Dynamic particle count = N_max * (0.2 + 0.8 * L(t))
+    if (this.particlePoints && this.particleBasePositions && world) {
+      const geo = this.particlePoints.geometry;
+      const total = this.particleBasePositions.length / 3;
+      const visibleCount = Math.floor(total * (0.2 + 0.8 * loud));
+      geo.setDrawRange(0, visibleCount);
 
-    if (this.waterMaterial) {
-      this.waterMaterial.uniforms.uTime.value = this.clockTime;
-      this.waterMaterial.uniforms.uBass.value = audio.bass;
-      this.waterMaterial.uniforms.uEnergy.value = audio.energy;
-    }
-
-    for (let i = 0; i < this.landmarkBeacons.length; i++) {
-      const { ring, beacon, landmark } = this.landmarkBeacons[i];
-      const active = playProgress >= 0 && Math.abs(playProgress - landmark.t) < 0.08;
-      const pulse = 1 + audio.beat * 0.35 + (active ? 0.5 + Math.sin(this.clockTime * 6) * 0.25 : 0);
-      ring.scale.setScalar(pulse);
-      if (beacon) {
-        beacon.scale.setScalar(1 + (active ? 0.3 : audio.bass * 0.16));
+      const posAttr = geo.attributes.position as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      const pKind = world.spec.global.particles;
+      const fallSpeed = pKind === 'embers' ? -1.4 : pKind === 'rain' ? 4.4 : 0.9;
+      for (let i = 0; i < total; i++) {
+        arr[i * 3 + 1] -= dt * fallSpeed * (0.6 + loud * 0.7);
+        if (arr[i * 3 + 1] < 0.2) arr[i * 3 + 1] = 9.0;
+        if (arr[i * 3 + 1] > 9.3) arr[i * 3 + 1] = 0.3;
       }
-    }
-
-    if (this.weatherPoints && this.weatherVelocities && this.currentWorld) {
-      const attr = this.weatherPoints.geometry.attributes.position as THREE.BufferAttribute;
-      const arr = attr.array as Float32Array;
-      const speedMult = this.currWeatherSpeed * (0.65 + sectionIntensity * 0.75);
-      const windX = this.currWindX * (audio.playing ? 0.7 + sectionIntensity * 0.8 : 0.4);
-      for (let i = 0; i < this.weatherVelocities.length; i++) {
-        const v = this.weatherVelocities[i];
-        arr[i * 3 + 1] -= dt * v * speedMult;
-        arr[i * 3] += dt * v * windX;
-        if (arr[i * 3 + 1] < 0.2) arr[i * 3 + 1] = 8.5;
-        if (arr[i * 3 + 1] > 8.8) arr[i * 3 + 1] = 0.4;
-        if (arr[i * 3] > WORLD_SIZE * 0.55) arr[i * 3] = -WORLD_SIZE * 0.55;
-      }
-      attr.needsUpdate = true;
+      posAttr.needsUpdate = true;
     }
 
     this.renderer.render(this.scene, this.camera);
-    this.projectOverlays();
+    this.projectLabels();
 
     this.fpsFrames++;
     if (now - this.fpsLastReport >= 500) {
-      const fps = Math.round((this.fpsFrames * 1000) / (now - this.fpsLastReport));
-      this.callbacks.onFPS?.(fps);
+      this.callbacks.onFPS?.(Math.round((this.fpsFrames * 1000) / (now - this.fpsLastReport)));
       this.fpsFrames = 0;
       this.fpsLastReport = now;
     }
@@ -1319,8 +814,6 @@ export class SoundcraftEngine {
     window.removeEventListener('resize', this.onResize);
     this.clearWorld();
     this.renderer.dispose();
-    if (dom.parentNode === this.container) {
-      this.container.removeChild(dom);
-    }
+    if (dom.parentNode === this.container) this.container.removeChild(dom);
   }
 }

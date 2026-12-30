@@ -1,34 +1,55 @@
-import { ProjectedRegion } from '../render/SoundcraftEngine';
+import { ProjectedLabel } from '../render/SoundcraftEngine';
+import { formatSec } from '../utils/format';
 
 interface MapOverlaysProps {
-  regions: ProjectedRegion[];
+  labels: ProjectedLabel[];
   azimuthRad: number;
-  hasAudio: boolean;
+  hasWorld: boolean;
+  onSeek: (timeSec: number) => void;
 }
 
-export function MapOverlays({ regions, azimuthRad, hasAudio }: MapOverlaysProps) {
-  if (!hasAudio) return null;
-
+export function MapOverlays({ labels, azimuthRad, hasWorld, onSeek }: MapOverlaysProps) {
+  if (!hasWorld) return null;
   const deg = (azimuthRad * 180) / Math.PI;
 
   return (
     <>
-      {/* Subtle cartographic region typography */}
-      <div className="region-layer">
-        {regions.map(({ region, x, y, visible }) =>
-          visible ? (
-            <div
-              key={region.id}
-              className="region-label"
-              style={{ left: x, top: y }}
+      <div className="landmark-layer">
+        {labels.map((l) => {
+          if (!l.visible) return null;
+          if (l.kind === 'region') {
+            return (
+              <div
+                key={l.id}
+                className="region-label"
+                style={{ left: l.x, top: l.y }}
+              >
+                <div>{l.text}</div>
+                {l.subtext && (
+                  <div style={{ fontSize: 8.5, letterSpacing: '0.12em', opacity: 0.75, marginTop: 1 }}>
+                    {l.subtext}
+                  </div>
+                )}
+              </div>
+            );
+          }
+          return (
+            <button
+              key={l.id}
+              type="button"
+              className="landmark-pin"
+              style={{ left: l.x, top: l.y }}
+              onClick={() => l.time !== undefined && onSeek(l.time)}
+              title={l.time !== undefined ? `Jump to ${formatSec(l.time)}` : undefined}
             >
-              {region.name}
-            </div>
-          ) : null
-        )}
+              <span className="landmark-dot" />
+              <span>{l.text}</span>
+              {l.time !== undefined && <span className="landmark-time">{formatSec(l.time)}</span>}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Compass Rose + Scale Bar (bottom-right) */}
       <div className="carto-corner">
         <div className="compass-rose" title="Camera Heading">
           <svg
@@ -45,10 +66,9 @@ export function MapOverlays({ regions, azimuthRad, hasAudio }: MapOverlaysProps)
             </text>
           </svg>
         </div>
-
         <div className="scale-bar">
           <div className="scale-line" />
-          <div className="scale-text">0 — 30s — 60s</div>
+          <div className="scale-text">SLAB 2×2</div>
         </div>
       </div>
     </>

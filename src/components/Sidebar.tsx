@@ -1,29 +1,33 @@
 import { useEffect, useState } from 'react';
 import { Code2, Search, Sparkles, Upload, X } from 'lucide-react';
 import { SongSearchResult, searchSongsITunes } from '../audio/itunes';
-import { GeminiConfig, GeminiStatus, LyricsLookupStatus, WorldMap } from '../types';
+import { GeminiConfig, LyricsLookupStatus } from '../types';
+import { SectionType } from '../types/worldSpec';
+import { formatSec } from '../utils/format';
+import { BuiltWorld } from '../world/buildWorld';
 import { StatBox } from './ui/StatBox';
 import { TagList } from './ui/TagList';
 
 interface SidebarProps {
   open: boolean;
-  world: WorldMap | null;
+  world: BuiltWorld | null;
+  activeSection: SectionType | null;
   artist: string;
   trackTitle: string;
   lyrics: string;
   lyricsStatus: LyricsLookupStatus;
   geminiConfig: GeminiConfig;
-  geminiStatus: GeminiStatus;
-  geminiError: string;
+  isAnalyzing: boolean;
   onToggleOpen: (open: boolean) => void;
   onUploadFile: (file: File) => void;
   onSelectSearchResult: (song: SongSearchResult) => void;
+  onSeek: (timeSec: number) => void;
   onArtistChange: (v: string) => void;
   onTrackTitleChange: (v: string) => void;
   onLyricsChange: (v: string) => void;
   onGeminiConfigChange: (next: GeminiConfig) => void;
   onFetchLyrics: () => void;
-  onRegenerateOverlay: () => void;
+  onRegenerateWorld: () => void;
 }
 
 const LYRICS_LABEL: Record<LyricsLookupStatus, string> = {
@@ -37,29 +41,29 @@ const LYRICS_LABEL: Record<LyricsLookupStatus, string> = {
 export function Sidebar({
   open,
   world,
+  activeSection,
   artist,
   trackTitle,
   lyrics,
   lyricsStatus,
   geminiConfig,
-  geminiStatus,
-  geminiError,
+  isAnalyzing,
   onToggleOpen,
   onUploadFile,
   onSelectSearchResult,
+  onSeek,
   onArtistChange,
   onTrackTitleChange,
   onLyricsChange,
   onGeminiConfigChange,
   onFetchLyrics,
-  onRegenerateOverlay,
+  onRegenerateWorld,
 }: SidebarProps) {
-  const [showBlueprint, setShowBlueprint] = useState(false);
+  const [showSpec, setShowSpec] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SongSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
 
-  // Debounced live typeahead search with AbortController (prevents race conditions)
   useEffect(() => {
     const q = searchQuery.trim();
     if (q.length < 2) {
@@ -67,26 +71,18 @@ export function Sidebar({
       setSearching(false);
       return;
     }
-
     const controller = new AbortController();
     setSearching(true);
     const timer = window.setTimeout(async () => {
       try {
         const items = await searchSongsITunes(q, 6, controller.signal);
-        if (!controller.signal.aborted) {
-          setSearchResults(items);
-        }
+        if (!controller.signal.aborted) setSearchResults(items);
       } catch (err) {
-        if ((err as Error)?.name !== 'AbortError') {
-          setSearchResults([]);
-        }
+        if ((err as Error)?.name !== 'AbortError') setSearchResults([]);
       } finally {
-        if (!controller.signal.aborted) {
-          setSearching(false);
-        }
+        if (!controller.signal.aborted) setSearching(false);
       }
     }, 280);
-
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -106,8 +102,6 @@ export function Sidebar({
     );
   }
 
-  const dna = world?.dna;
-
   return (
     <aside className="side-panel">
       {/* Audio Source */}
@@ -124,13 +118,8 @@ export function Sidebar({
           </button>
         </div>
 
-        {/* Live debounced Song Search (iTunes 30s preview + full LRCLIB lyrics) */}
         <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-          <Search
-            size={12}
-            color="#9aa7b8"
-            style={{ position: 'absolute', left: 9, pointerEvents: 'none' }}
-          />
+          <Search size={12} color="#9aa7b8" style={{ position: 'absolute', left: 9, pointerEvents: 'none' }} />
           <input
             className="text-input"
             style={{ paddingLeft: 28, paddingRight: searchQuery ? 26 : 9 }}
@@ -145,25 +134,14 @@ export function Sidebar({
                 setSearchQuery('');
                 setSearchResults([]);
               }}
-              style={{
-                position: 'absolute',
-                right: 7,
-                background: 'none',
-                border: 'none',
-                color: '#9aa7b8',
-                cursor: 'pointer',
-                padding: 2,
-              }}
-              title="Clear search"
+              style={{ position: 'absolute', right: 7, background: 'none', border: 'none', color: '#9aa7b8', cursor: 'pointer', padding: 2 }}
             >
               <X size={12} />
             </button>
           )}
         </div>
 
-        {searching && (
-          <div className="demo-meta" style={{ textAlign: 'center' }}>Searching...</div>
-        )}
+        {searching && <div className="demo-meta" style={{ textAlign: 'center' }}>Searching...</div>}
 
         {searchResults.length > 0 && (
           <div className="demo-list" style={{ maxHeight: 190, overflowY: 'auto' }}>
@@ -180,13 +158,7 @@ export function Sidebar({
                 }}
               >
                 {song.artworkUrl && (
-                  <img
-                    src={song.artworkUrl}
-                    alt=""
-                    width={30}
-                    height={30}
-                    style={{ borderRadius: 6, flexShrink: 0 }}
-                  />
+                  <img src={song.artworkUrl} alt="" width={30} height={30} style={{ borderRadius: 6, flexShrink: 0 }} />
                 )}
                 <div style={{ minWidth: 0 }}>
                   <div className="demo-title" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -203,7 +175,7 @@ export function Sidebar({
 
         <label className="upload-zone">
           <Upload size={13} />
-          <span>Upload Audio File</span>
+          <span>Upload Full Audio File</span>
           <input
             type="file"
             accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.webm"
@@ -219,81 +191,83 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* World Summary */}
-      {world && dna && (
+      {/* World Telemetry & Structure Timeline */}
+      {world && (
         <div className="glass-card panel-section">
           <div className="section-label">
-            <span>World Telemetry</span>
-            <span>{world.usedGemini ? 'Gemini' : dna.mirBackend}</span>
+            <span>World Spec v1</span>
+            <span>{world.spec.global.usedLLM ? `Gemini (${Math.round(world.spec.global.confidence * 100)}%)` : 'Audio-only'}</span>
           </div>
           <div className="stat-grid">
-            <StatBox label="Tempo" value={`${dna.bpm} BPM`} />
-            <StatBox label="Key" value={dna.key} />
-            <StatBox label="Land" value={`${Math.round(world.summary.landRatio * 100)}%`} />
-            <StatBox label="Landmarks" value={world.landmarks.length} />
-            <StatBox label="Biome" value={world.dominantBiome} style={{ fontSize: 11.5 }} />
-            <StatBox
-              label="Weather"
-              value={world.weather}
-              style={{ textTransform: 'capitalize' }}
-            />
-            <StatBox
-              label="Centerpiece"
-              value={world.hero?.name ?? 'Natural'}
-              style={{ fontSize: 11.5 }}
-            />
-            <StatBox
-              label="Valence / Arousal"
-              value={`${Math.round(dna.valence * 100)} / ${Math.round(dna.arousal * 100)}`}
-              style={{ fontSize: 11.5 }}
-            />
+            <StatBox label="Tempo" value={`${world.spec.global.tempo} BPM`} />
+            <StatBox label="Key" value={world.spec.global.key} />
+            <StatBox label="Biome" value={world.spec.global.biome} style={{ textTransform: 'capitalize' }} />
+            <StatBox label="Water q" value={`${Math.round(world.waterQ * 100)}%`} />
+            <StatBox label="Particles" value={world.spec.global.particles} style={{ textTransform: 'capitalize' }} />
+            <StatBox label="Regions" value={world.regions.length} />
           </div>
-          <TagList tags={world.themes} />
-          <div className="demo-meta" style={{ textAlign: 'center', marginTop: 2 }}>
-            Palette: <strong>{world.palette.name}</strong>
-          </div>
-          {world.blueprint && (
-            <>
+
+          {world.spec.global.emotionalArc.length > 0 && (
+            <TagList tags={world.spec.global.emotionalArc} />
+          )}
+
+          {/* Song structure section chips (click to seek!) */}
+          <div className="tag-row" style={{ gap: 5 }}>
+            {world.spec.timeline.map((seg, i) => (
               <button
+                key={`${seg.type}-${i}`}
                 type="button"
-                className="icon-btn"
-                style={{ justifyContent: 'center', marginTop: 4 }}
-                onClick={() => setShowBlueprint((s) => !s)}
+                className="tag-pill"
+                onClick={() => onSeek(seg.start)}
+                title={`Jump to ${seg.type} (${formatSec(seg.start)})`}
+                style={{
+                  border: activeSection === seg.type ? '1px solid #38bdf8' : '1px solid rgba(255,255,255,0.1)',
+                  background: activeSection === seg.type ? 'rgba(56,189,248,0.22)' : 'rgba(255,255,255,0.06)',
+                  cursor: 'pointer',
+                  fontSize: 10,
+                }}
               >
-                <Code2 size={12} /> {showBlueprint ? 'Hide Gemini Output' : 'View Gemini Output'}
+                {seg.type} · {formatSec(seg.start)}
               </button>
-              {showBlueprint && (
-                <pre className="json-preview">
-                  {JSON.stringify(world.blueprint, null, 2)}
-                </pre>
+            ))}
+          </div>
+
+          {world.spec.global.llmError && (
+            <div className="demo-meta" style={{ color: '#fca5a5', textAlign: 'center' }}>
+              {world.spec.global.llmError}
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ justifyContent: 'center' }}
+            onClick={() => setShowSpec((s) => !s)}
+          >
+            <Code2 size={12} /> {showSpec ? 'Hide World Spec JSON' : 'View World Spec JSON'}
+          </button>
+          {showSpec && (
+            <pre className="json-preview">
+              {JSON.stringify(
+                { ...world.spec, beats: `[${world.spec.beats.length} beats]`, loudness: `[${world.spec.loudness.values.length} samples]` },
+                null,
+                2
               )}
-            </>
+            </pre>
           )}
         </div>
       )}
 
-      {/* Lyrics (LRCLIB) + Gemini Overlay */}
+      {/* Lyrics + Gemini */}
       <div className="glass-card panel-section">
         <div className="section-label">
-          <span>Overlay · Lyrics & Gemini</span>
+          <span>Lyrics & Gemini</span>
           <Sparkles size={12} color="#38bdf8" />
         </div>
-
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-          <input
-            className="text-input"
-            placeholder="Artist"
-            value={artist}
-            onChange={(e) => onArtistChange(e.target.value)}
-          />
-          <input
-            className="text-input"
-            placeholder="Track title"
-            value={trackTitle}
-            onChange={(e) => onTrackTitleChange(e.target.value)}
-          />
+          <input className="text-input" placeholder="Artist" value={artist} onChange={(e) => onArtistChange(e.target.value)} />
+          <input className="text-input" placeholder="Track title" value={trackTitle} onChange={(e) => onTrackTitleChange(e.target.value)} />
         </div>
-
         <button
           type="button"
           className="icon-btn"
@@ -303,37 +277,22 @@ export function Sidebar({
         >
           <Search size={12} /> {lyricsStatus === 'searching' ? 'Searching...' : 'Fetch Lyrics (LRCLIB)'}
         </button>
-
         {lyricsStatus !== 'idle' && (
-          <div
-            className="demo-meta"
-            style={{
-              textAlign: 'center',
-              color: lyricsStatus === 'found' ? '#86efac' : lyricsStatus === 'error' ? '#fca5a5' : '#9aa7b8',
-            }}
-          >
+          <div className="demo-meta" style={{ textAlign: 'center', color: lyricsStatus === 'found' ? '#86efac' : '#9aa7b8' }}>
             {LYRICS_LABEL[lyricsStatus]}
           </div>
         )}
-
         <textarea
           className="lyrics-input"
-          rows={4}
-          placeholder="Fetched or pasted lyrics guide Gemini's world overlay..."
+          rows={3}
+          placeholder="Lyrics guide grounded Gemini section naming..."
           value={lyrics}
           onChange={(e) => onLyricsChange(e.target.value)}
         />
-
-        <div className="section-label" style={{ marginTop: 4 }}>
-          <span>Gemini API Key</span>
-          <span style={{ fontSize: 9.5, color: geminiConfig.apiKey.trim() ? '#86efac' : '#9aa7b8' }}>
-            {geminiConfig.apiKey.trim() ? 'Ready' : 'Paste below or .env.local'}
-          </span>
-        </div>
         <input
           className="text-input"
           type="password"
-          placeholder="AIza... (saved locally in browser)"
+          placeholder="Gemini API key (or .env.local)"
           value={geminiConfig.apiKey}
           onChange={(e) => onGeminiConfigChange({ ...geminiConfig, apiKey: e.target.value })}
         />
@@ -343,30 +302,17 @@ export function Sidebar({
           onChange={(e) => onGeminiConfigChange({ ...geminiConfig, model: e.target.value })}
         >
           <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (default)</option>
-          <option value="gemini-2.5-flash">gemini-2.5-flash (fast)</option>
-          <option value="gemini-2.5-pro">gemini-2.5-pro (richer)</option>
-          <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+          <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+          <option value="gemini-2.5-pro">gemini-2.5-pro</option>
         </select>
-
-        {geminiStatus === 'error' && geminiError && (
-          <div className="demo-meta" style={{ color: '#fca5a5', textAlign: 'center' }}>
-            {geminiError}
-          </div>
-        )}
-
         <button
           type="button"
           className="icon-btn"
           style={{ justifyContent: 'center', opacity: world ? 1 : 0.5 }}
-          disabled={!world || geminiStatus === 'generating'}
-          onClick={onRegenerateOverlay}
+          disabled={!world || isAnalyzing}
+          onClick={onRegenerateWorld}
         >
-          <Sparkles size={13} />{' '}
-          {geminiStatus === 'generating'
-            ? 'Directing World...'
-            : geminiConfig.apiKey.trim()
-            ? 'Re-dress World with Gemini'
-            : 'Refresh Overlay'}
+          <Sparkles size={13} /> Rebuild World Spec
         </button>
       </div>
     </aside>

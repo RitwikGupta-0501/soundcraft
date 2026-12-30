@@ -2,25 +2,22 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 import { fetchPreviewAudioBuffer, SongSearchResult } from './audio/itunes';
 import { DebugGallery } from './components/DebugGallery';
-import { LandmarkPins } from './components/LandmarkPins';
 import { MapOverlays } from './components/MapOverlays';
 import { PlayerBar } from './components/PlayerBar';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { useSongAnalysis } from './hooks/useSongAnalysis';
-import { ProjectedLandmark, ProjectedRegion, SoundcraftEngine } from './render/SoundcraftEngine';
-import { QualityMode, ViewMode, WorldMap } from './types';
+import { ProjectedLabel, SoundcraftEngine, ViewMode } from './render/SoundcraftEngine';
+import { SectionType } from './types/worldSpec';
+import { BuiltWorld } from './world/buildWorld';
 
 export function App() {
   const isDebugGallery =
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('debug') === 'gallery';
 
-  if (isDebugGallery) {
-    return <DebugGallery />;
-  }
-
+  if (isDebugGallery) return <DebugGallery />;
   return <SoundcraftMain />;
 }
 
@@ -29,17 +26,16 @@ function SoundcraftMain() {
   const engineRef = useRef<SoundcraftEngine | null>(null);
 
   const [viewMode, setViewMode] = useState<ViewMode>('2.5d');
-  const [quality, setQuality] = useState<QualityMode>('high');
-  const [fps, setFps] = useState<number>(60);
-  const [azimuthRad, setAzimuthRad] = useState<number>(Math.PI * 0.25);
-  const [activeWeatherLabel, setActiveWeatherLabel] = useState<string>('');
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [fps, setFps] = useState(60);
+  const [azimuthRad, setAzimuthRad] = useState(Math.PI * 0.25);
+  const [activeSection, setActiveSection] = useState<SectionType | null>(null);
   const [showSidebar, setShowSidebar] = useState(true);
-  const [projectedLandmarks, setProjectedLandmarks] = useState<ProjectedLandmark[]>([]);
-  const [projectedRegions, setProjectedRegions] = useState<ProjectedRegion[]>([]);
+  const [labels, setLabels] = useState<ProjectedLabel[]>([]);
 
   const player = useAudioPlayer();
 
-  const handleWorldReady = useCallback((world: WorldMap) => {
+  const handleWorldReady = useCallback((world: BuiltWorld) => {
     engineRef.current?.setWorld(world);
   }, []);
 
@@ -64,16 +60,20 @@ function SoundcraftMain() {
   useEffect(() => {
     const host = canvasHostRef.current;
     if (!host) return;
-
-    const engine = new SoundcraftEngine(host, player.getLiveFrame, {
-      onFPS: setFps,
-      onLandmarksProjected: setProjectedLandmarks,
-      onRegionsProjected: setProjectedRegions,
-      onAzimuthChange: setAzimuthRad,
-      onActiveWeatherChange: (w, label) => setActiveWeatherLabel(`${w} · ${label}`),
-    });
+    const engine = new SoundcraftEngine(
+      host,
+      () => {
+        const frame = player.getLiveFrame();
+        return { currentTime: frame.currentTime, duration: frame.duration, playing: frame.playing };
+      },
+      {
+        onFPS: setFps,
+        onLabelsProjected: setLabels,
+        onAzimuthChange: setAzimuthRad,
+        onActiveSectionChange: setActiveSection,
+      }
+    );
     engineRef.current = engine;
-
     return () => {
       engine.dispose();
       engineRef.current = null;
@@ -85,16 +85,16 @@ function SoundcraftMain() {
     engineRef.current?.setViewMode(mode);
   };
 
-  const handleToggleQuality = () => {
-    const next: QualityMode = quality === 'high' ? 'low' : 'high';
-    setQuality(next);
-    engineRef.current?.setQuality(next);
+  const handleToggleReducedMotion = () => {
+    const next = !reducedMotion;
+    setReducedMotion(next);
+    engineRef.current?.setReducedMotion(next);
   };
 
   const handleExportPoster = () => {
     const dataUrl = engineRef.current?.capturePosterPNG();
     if (!dataUrl) return;
-    const slug = (analysis.currentWorld?.worldTitle ?? 'map').toLowerCase().replace(/\s+/g, '-');
+    const slug = (analysis.currentWorld?.spec.title ?? 'world').toLowerCase().replace(/\s+/g, '-');
     const a = document.createElement('a');
     a.href = dataUrl;
     a.download = `soundcraft-${slug}.png`;
@@ -110,34 +110,22 @@ function SoundcraftMain() {
   const hasWorld = Boolean(analysis.currentWorld);
 
   return (
-    <div
-      className="app-root"
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={handleDrop}
-    >
+    <div className="app-root" onDragOver={(e) => e.preventDefault()} onDrop={handleDrop}>
       <div ref={canvasHostRef} className="canvas-host" />
 
       <MapOverlays
-        regions={projectedRegions}
+        labels={labels}
         azimuthRad={azimuthRad}
-        hasAudio={hasWorld}
+        hasWorld={hasWorld}
+        onSeek={(sec) => player.play(sec)}
       />
-
-      {hasWorld && (
-        <LandmarkPins
-          items={projectedLandmarks}
-          currentTime={player.currentTime}
-          duration={player.duration}
-          onJump={(sec) => player.play(sec)}
-        />
-      )}
 
       {!hasWorld && !analysis.isAnalyzing && (
         <label className="glass-card empty-state-card">
           <Upload size={22} color="#38bdf8" />
           <div style={{ fontSize: 16, fontWeight: 700 }}>Drop an audio file to craft its world</div>
           <div style={{ fontSize: 12, color: '#9aa7b8' }}>
-            Supports MP3, WAV, OGG, M4A, AAC, FLAC, WebM
+            Or search any song on the left · MP3, WAV, OGG, M4A, AAC, FLAC, WebM
           </div>
           <input
             type="file"
@@ -152,20 +140,18 @@ function SoundcraftMain() {
       )}
 
       {analysis.isAnalyzing && (
-        <div className="loading-banner">Sculpting world from song acoustics...</div>
-      )}
-
-      {!analysis.isAnalyzing && analysis.geminiStatus === 'generating' && (
-        <div className="loading-banner">Gemini is dressing the world...</div>
+        <div className="loading-banner">{analysis.statusMessage || 'Building World Spec...'}</div>
       )}
 
       <TopBar
         world={analysis.currentWorld}
         viewMode={viewMode}
-        quality={quality}
+        resolution={analysis.resolution}
+        reducedMotion={reducedMotion}
         fps={fps}
         onViewModeChange={handleViewModeChange}
-        onToggleQuality={handleToggleQuality}
+        onToggleResolution={analysis.toggleResolution}
+        onToggleReducedMotion={handleToggleReducedMotion}
         onResetCamera={() => engineRef.current?.resetCamera()}
         onExportPoster={handleExportPoster}
       />
@@ -173,22 +159,23 @@ function SoundcraftMain() {
       <Sidebar
         open={showSidebar}
         world={analysis.currentWorld}
+        activeSection={activeSection}
         artist={analysis.artist}
         trackTitle={analysis.trackTitle}
         lyrics={analysis.lyrics}
         lyricsStatus={analysis.lyricsStatus}
         geminiConfig={analysis.geminiConfig}
-        geminiStatus={analysis.geminiStatus}
-        geminiError={analysis.geminiError}
+        isAnalyzing={analysis.isAnalyzing}
         onToggleOpen={setShowSidebar}
         onUploadFile={(file) => void analysis.uploadFile(file)}
         onSelectSearchResult={(song) => void handleSelectSearchResult(song)}
+        onSeek={(sec) => player.play(sec)}
         onArtistChange={analysis.setArtist}
         onTrackTitleChange={analysis.setTrackTitle}
         onLyricsChange={analysis.setLyrics}
         onGeminiConfigChange={analysis.setGeminiConfig}
-        onFetchLyrics={() => void analysis.fetchLyricsManually(player.duration || undefined)}
-        onRegenerateOverlay={() => void analysis.regenerateOverlay()}
+        onFetchLyrics={() => void analysis.fetchLyricsManually()}
+        onRegenerateWorld={() => void analysis.regenerateWorld()}
       />
 
       {hasWorld && (
@@ -198,7 +185,7 @@ function SoundcraftMain() {
           currentTime={player.currentTime}
           duration={player.duration}
           viewMode={viewMode}
-          weatherLabel={activeWeatherLabel}
+          weatherLabel={activeSection ? `Section ${activeSection}` : undefined}
           onTogglePlay={player.togglePlay}
           onSeek={player.seek}
         />

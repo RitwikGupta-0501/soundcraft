@@ -1,17 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
-import { generateGeminiBlueprint } from '../audio/geminiBlueprint';
+import { compileWorldSpec } from '../audio/compileSpec';
 import { fetchLyricsFromLRCLIB, parseArtistTitle } from '../audio/lyrics';
-import { analyzeSong } from '../audio/providers';
-import {
-  AudioDNA,
-  GeminiConfig,
-  GeminiStatus,
-  LyricsLookupStatus,
-  SyncedLyricLine,
-  TerrainField,
-  WorldMap,
-} from '../types';
-import { applyOverlay, generateTerrain } from '../world/generator';
+import { GeminiConfig, LyricsLookupStatus, SyncedLyricLine } from '../types';
+import { WorldSpec } from '../types/worldSpec';
+import { buildWorldFromSpec, BuiltWorld } from '../world/buildWorld';
 
 const GEMINI_KEY_STORAGE = 'soundcraft.geminiKey';
 const GEMINI_MODEL_STORAGE = 'soundcraft.geminiModel';
@@ -24,8 +16,40 @@ function loadStored(key: string, fallback: string): string {
   }
 }
 
+let terrainWorker: Worker | null = null;
+let terrainSeq = 0;
+
+function getTerrainWorker(): Worker | null {
+  if (typeof Worker === 'undefined') return null;
+  if (!terrainWorker) {
+    try {
+      terrainWorker = new Worker(new URL('../world/terrainWorker.ts', import.meta.url), {
+        type: 'module',
+      });
+    } catch {
+      return null;
+    }
+  }
+  return terrainWorker;
+}
+
+async function runTerrainBuild(spec: WorldSpec, resolution: number): Promise<BuiltWorld> {
+  const worker = getTerrainWorker();
+  if (!worker) return buildWorldFromSpec(spec, resolution);
+  return new Promise<BuiltWorld>((resolve) => {
+    const id = ++terrainSeq;
+    const onMsg = (ev: MessageEvent<{ id: number; world?: BuiltWorld }>) => {
+      if (ev.data.id !== id) return;
+      worker.removeEventListener('message', onMsg);
+      resolve(ev.data.world ?? buildWorldFromSpec(spec, resolution));
+    };
+    worker.addEventListener('message', onMsg);
+    worker.postMessage({ id, spec, resolution });
+  });
+}
+
 interface UseSongAnalysisOptions {
-  onWorldReady: (world: WorldMap) => void;
+  onWorldReady: (world: BuiltWorld) => void;
   onBufferReady: (buffer: AudioBuffer) => void;
   decodeAudioFile: (file: File) => Promise<AudioBuffer>;
 }
@@ -35,19 +59,19 @@ export function useSongAnalysis({
   onBufferReady,
   decodeAudioFile,
 }: UseSongAnalysisOptions) {
-  const terrainRef = useRef<TerrainField | null>(null);
-  const dnaRef = useRef<AudioDNA | null>(null);
+  const lastBufferRef = useRef<AudioBuffer | null>(null);
+  const lastPreviewRef = useRef<{ isPreview: boolean; fullDurationSec?: number }>({ isPreview: false });
 
   const [trackTitle, setTrackTitle] = useState('');
   const [artist, setArtist] = useState('');
   const [lyrics, setLyrics] = useState('');
   const [syncedLyrics, setSyncedLyrics] = useState<SyncedLyricLine[]>([]);
 
+  const [resolution, setResolution] = useState<161 | 257>(161);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
   const [lyricsStatus, setLyricsStatus] = useState<LyricsLookupStatus>('idle');
-  const [geminiStatus, setGeminiStatus] = useState<GeminiStatus>('idle');
-  const [geminiError, setGeminiError] = useState('');
-  const [currentWorld, setCurrentWorld] = useState<WorldMap | null>(null);
+  const [currentWorld, setCurrentWorld] = useState<BuiltWorld | null>(null);
 
   const [geminiConfig, setGeminiConfigState] = useState<GeminiConfig>(() => ({
     apiKey: loadStored(GEMINI_KEY_STORAGE, import.meta.env.VITE_GEMINI_API_KEY ?? ''),
@@ -60,118 +84,94 @@ export function useSongAnalysis({
       window.localStorage.setItem(GEMINI_KEY_STORAGE, next.apiKey);
       window.localStorage.setItem(GEMINI_MODEL_STORAGE, next.model);
     } catch {
-      // ignore storage errors
+      // ignore
     }
   }, []);
 
-  const runGeminiOverlay = useCallback(
-    async (
-      terrain: TerrainField,
-      dna: AudioDNA,
-      nextLyrics: string,
-      cfg: GeminiConfig,
-      isPreview = false
-    ) => {
-      if (!cfg.apiKey.trim()) {
-        setGeminiStatus('idle');
-        setGeminiError('');
-        return;
-      }
-      setGeminiStatus('generating');
-      setGeminiError('');
-      const res = await generateGeminiBlueprint({
-        apiKey: cfg.apiKey,
-        model: cfg.model,
-        dna,
-        terrain,
-        lyrics: nextLyrics,
-        isPreview,
+  const compileAndRender = useCallback(
+    async (opts: {
+      buf: AudioBuffer;
+      title: string;
+      artist: string;
+      isPreview: boolean;
+      fullDurationSec?: number;
+      lyrics: string;
+      syncedLyrics: SyncedLyricLine[];
+      res: 161 | 257;
+    }) => {
+      setStatusMessage(geminiConfig.apiKey.trim() ? 'Compiling World Spec & directing with Gemini...' : 'Compiling World Spec...');
+      const spec = await compileWorldSpec({
+        buffer: opts.buf,
+        title: opts.title,
+        artist: opts.artist,
+        isPreview: opts.isPreview,
+        fullDurationSec: opts.fullDurationSec,
+        lyrics: opts.lyrics,
+        syncedLyrics: opts.syncedLyrics,
+        geminiApiKey: geminiConfig.apiKey,
+        geminiModel: geminiConfig.model,
       });
-      if (res.blueprint) {
-        let nextTerrain = terrain;
-        let nextDna = dna;
-        const hint = res.blueprint.terrainHint;
-        if (isPreview && hint && (hint.energy !== undefined || hint.arousal !== undefined || hint.grit !== undefined)) {
-          nextDna = {
-            ...dna,
-            energy: hint.energy ?? dna.energy,
-            arousal: hint.arousal ?? dna.arousal,
-            grit: hint.grit ?? dna.grit,
-          };
-          nextTerrain = generateTerrain(nextDna);
-          dnaRef.current = nextDna;
-          terrainRef.current = nextTerrain;
-        }
-        const nextWorld = applyOverlay(nextTerrain, nextDna, res.blueprint);
-        setCurrentWorld(nextWorld);
-        onWorldReady(nextWorld);
-        setGeminiStatus('done');
-      } else {
-        setGeminiStatus('error');
-        setGeminiError(res.error ?? 'Gemini failed.');
-      }
+      setStatusMessage(`Building ${opts.res}×${opts.res} terrain...`);
+      const world = await runTerrainBuild(spec, opts.res);
+      setCurrentWorld(world);
+      onWorldReady(world);
+      setStatusMessage('');
     },
-    [onWorldReady]
+    [geminiConfig, onWorldReady]
   );
 
   const loadAudioBuffer = useCallback(
     async (buf: AudioBuffer, title: string, knownArtist = '', fullDurationSec?: number) => {
+      const isPreview = Boolean(fullDurationSec && fullDurationSec > buf.duration + 10);
+      lastBufferRef.current = buf;
+      lastPreviewRef.current = { isPreview, fullDurationSec };
+
       setIsAnalyzing(true);
-      setGeminiStatus('idle');
-      setGeminiError('');
-      setLyricsStatus('idle');
-      setLyrics('');
-      setSyncedLyrics([]);
       setTrackTitle(title);
       setArtist(knownArtist);
+      setLyrics('');
+      setSyncedLyrics([]);
+      setLyricsStatus('searching');
+      setStatusMessage('Fetching lyrics & analyzing audio...');
 
       try {
         onBufferReady(buf);
 
-        const dna = await analyzeSong(buf, title, knownArtist);
-        // Use full track duration for Gemini weatherTimeline when loading a 30s preview
-        if (fullDurationSec && fullDurationSec > dna.duration) {
-          dna.duration = fullDurationSec;
-        }
-        const terrain = generateTerrain(dna);
-        dnaRef.current = dna;
-        terrainRef.current = terrain;
-
-        const initialWorld = applyOverlay(terrain, dna);
-        setCurrentWorld(initialWorld);
-        onWorldReady(initialWorld);
-        setIsAnalyzing(false);
-
-        let fetchedLyrics = '';
-        setLyricsStatus('searching');
         const found = await fetchLyricsFromLRCLIB(title, knownArtist, fullDurationSec ?? buf.duration);
+        let lText = '';
+        let lSynced: SyncedLyricLine[] = [];
+        let mTitle = title;
+        let mArtist = knownArtist;
         if (found) {
-          fetchedLyrics = found.plainLyrics;
-          setLyrics(found.plainLyrics);
-          setSyncedLyrics(found.syncedLyrics);
-          if (found.matchedArtist) setArtist(found.matchedArtist);
-          if (found.matchedTitle) setTrackTitle(found.matchedTitle);
-          dna.artist = found.matchedArtist || knownArtist;
-          dna.trackTitle = found.matchedTitle || title;
+          lText = found.plainLyrics;
+          lSynced = found.syncedLyrics;
+          mTitle = found.matchedTitle || title;
+          mArtist = found.matchedArtist || knownArtist;
+          setLyrics(lText);
+          setSyncedLyrics(lSynced);
+          setTrackTitle(mTitle);
+          setArtist(mArtist);
           setLyricsStatus('found');
         } else {
           setLyricsStatus('not-found');
         }
 
-        if (geminiConfig.apiKey.trim()) {
-          await runGeminiOverlay(
-            terrain,
-            dna,
-            fetchedLyrics,
-            geminiConfig,
-            Boolean(fullDurationSec && fullDurationSec > buf.duration)
-          );
-        }
-      } catch {
+        await compileAndRender({
+          buf,
+          title: mTitle,
+          artist: mArtist,
+          isPreview,
+          fullDurationSec,
+          lyrics: lText,
+          syncedLyrics: lSynced,
+          res: resolution,
+        });
+      } finally {
         setIsAnalyzing(false);
+        setStatusMessage('');
       }
     },
-    [geminiConfig, onBufferReady, onWorldReady, runGeminiOverlay]
+    [compileAndRender, onBufferReady, resolution]
   );
 
   const uploadFile = useCallback(
@@ -185,48 +185,61 @@ export function useSongAnalysis({
       } catch {
         setIsAnalyzing(false);
         setTrackTitle('');
-        alert(
-          'Could not decode that audio file. Supported formats depend on your browser (typically MP3, WAV, OGG, M4A/AAC, FLAC, WebM).'
-        );
+        alert('Could not decode that audio file. Try MP3, WAV, OGG, M4A, AAC, FLAC, or WebM.');
       }
     },
     [decodeAudioFile, loadAudioBuffer]
   );
 
-  const fetchLyricsManually = useCallback(
-    async (durationSec?: number) => {
-      if (!trackTitle.trim()) return;
-      setLyricsStatus('searching');
-      const found = await fetchLyricsFromLRCLIB(trackTitle, artist, durationSec);
-      if (!found) {
-        setLyricsStatus('not-found');
-        return;
-      }
-      setLyrics(found.plainLyrics);
-      setSyncedLyrics(found.syncedLyrics);
-      if (found.matchedArtist) setArtist(found.matchedArtist);
-      if (found.matchedTitle) setTrackTitle(found.matchedTitle);
-      setLyricsStatus('found');
+  const fetchLyricsManually = useCallback(async () => {
+    if (!trackTitle.trim()) return;
+    setLyricsStatus('searching');
+    const found = await fetchLyricsFromLRCLIB(trackTitle, artist, lastPreviewRef.current.fullDurationSec ?? lastBufferRef.current?.duration);
+    if (!found) {
+      setLyricsStatus('not-found');
+      return;
+    }
+    setLyrics(found.plainLyrics);
+    setSyncedLyrics(found.syncedLyrics);
+    if (found.matchedArtist) setArtist(found.matchedArtist);
+    if (found.matchedTitle) setTrackTitle(found.matchedTitle);
+    setLyricsStatus('found');
+  }, [artist, trackTitle]);
 
-      if (terrainRef.current && dnaRef.current && geminiConfig.apiKey.trim()) {
-        dnaRef.current.artist = found.matchedArtist || artist;
-        dnaRef.current.trackTitle = found.matchedTitle || trackTitle;
-        await runGeminiOverlay(terrainRef.current, dnaRef.current, found.plainLyrics, geminiConfig);
+  const regenerateWorld = useCallback(
+    async (overrideRes?: 161 | 257) => {
+      const buf = lastBufferRef.current;
+      if (!buf) return;
+      const targetRes = overrideRes ?? resolution;
+      setIsAnalyzing(true);
+      try {
+        await compileAndRender({
+          buf,
+          title: trackTitle,
+          artist,
+          isPreview: lastPreviewRef.current.isPreview,
+          fullDurationSec: lastPreviewRef.current.fullDurationSec,
+          lyrics,
+          syncedLyrics,
+          res: targetRes,
+        });
+      } finally {
+        setIsAnalyzing(false);
       }
     },
-    [artist, geminiConfig, runGeminiOverlay, trackTitle]
+    [artist, compileAndRender, lyrics, resolution, syncedLyrics, trackTitle]
   );
 
-  const regenerateOverlay = useCallback(async () => {
-    if (!terrainRef.current || !dnaRef.current) return;
-    if (geminiConfig.apiKey.trim()) {
-      await runGeminiOverlay(terrainRef.current, dnaRef.current, lyrics, geminiConfig);
-    } else {
-      const world = applyOverlay(terrainRef.current, dnaRef.current);
-      setCurrentWorld(world);
-      onWorldReady(world);
+  const toggleResolution = useCallback(() => {
+    const next: 161 | 257 = resolution === 161 ? 257 : 161;
+    setResolution(next);
+    if (currentWorld) {
+      void runTerrainBuild(currentWorld.spec, next).then((w) => {
+        setCurrentWorld(w);
+        onWorldReady(w);
+      });
     }
-  }, [geminiConfig, lyrics, onWorldReady, runGeminiOverlay]);
+  }, [currentWorld, onWorldReady, resolution]);
 
   return {
     trackTitle,
@@ -235,17 +248,17 @@ export function useSongAnalysis({
     setArtist,
     lyrics,
     setLyrics,
-    syncedLyrics,
+    resolution,
+    toggleResolution,
     isAnalyzing,
+    statusMessage,
     lyricsStatus,
-    geminiStatus,
-    geminiError,
     geminiConfig,
     setGeminiConfig,
     currentWorld,
     loadAudioBuffer,
     uploadFile,
     fetchLyricsManually,
-    regenerateOverlay,
+    regenerateWorld,
   };
 }
