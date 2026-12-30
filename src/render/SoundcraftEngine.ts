@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { Landmark, LiveAudioFrame, QualityMode, ViewMode, WorldMap } from '../types';
+import { Landmark, LiveAudioFrame, QualityMode, RegionLabel, ViewMode, WorldMap } from '../types';
 import { BIOME_INDEX } from '../world/generator';
+import { createLandmarkMesh } from './landmarks';
 import { WATER_FRAGMENT_SHADER, WATER_VERTEX_SHADER } from './shaders/water';
 
 const WORLD_SIZE = 16;
@@ -12,9 +13,18 @@ export interface ProjectedLandmark {
   visible: boolean;
 }
 
+export interface ProjectedRegion {
+  region: RegionLabel;
+  x: number;
+  y: number;
+  visible: boolean;
+}
+
 export interface EngineCallbacks {
   onFPS?: (fps: number) => void;
   onLandmarksProjected?: (items: ProjectedLandmark[]) => void;
+  onRegionsProjected?: (items: ProjectedRegion[]) => void;
+  onAzimuthChange?: (azimuthRad: number) => void;
 }
 
 export class SoundcraftEngine {
@@ -27,7 +37,14 @@ export class SoundcraftEngine {
   private worldGroup: THREE.Group;
 
   private waterMaterial: THREE.ShaderMaterial | null = null;
-  private landmarkBeacons: Array<{ mesh: THREE.Mesh; ring: THREE.Mesh; landmark: Landmark }> = [];
+  private heightTexture: THREE.DataTexture | null = null;
+  private landmarkBeacons: Array<{
+    group: THREE.Group;
+    ring: THREE.Mesh;
+    beacon?: THREE.Mesh;
+    landmark: Landmark;
+  }> = [];
+  private regionAnchors: Array<{ pos: THREE.Vector3; region: RegionLabel }> = [];
   private weatherPoints: THREE.Points | null = null;
   private weatherVelocities: Float32Array | null = null;
   private currentWorld: WorldMap | null = null;
@@ -38,7 +55,7 @@ export class SoundcraftEngine {
   private disposed = false;
 
   // Camera orbit / pan / zoom state
-  private targetElevation = 0.72; // radians above XZ plane
+  private targetElevation = 0.72;
   private currentElevation = 0.72;
   private targetAzimuth = Math.PI * 0.25;
   private currentAzimuth = Math.PI * 0.25;
@@ -55,7 +72,6 @@ export class SoundcraftEngine {
   private lastPointerX = 0;
   private lastPointerY = 0;
 
-  // Live audio frame getter (reads pre-allocated struct)
   private getAudioFrame: () => LiveAudioFrame;
   private callbacks: EngineCallbacks;
 
@@ -91,13 +107,13 @@ export class SoundcraftEngine {
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
-      preserveDrawingBuffer: true, // enables crisp poster PNG export
+      preserveDrawingBuffer: true,
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(this.width, this.height);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.shadowMap.autoUpdate = false; // bake once per world!
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
 
@@ -105,7 +121,7 @@ export class SoundcraftEngine {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#182436');
-    this.scene.fog = new THREE.FogExp2('#182436', 0.012);
+    this.scene.fog = new THREE.FogExp2('#182436', 0.003);
 
     const aspect = this.width / this.height;
     this.camera = new THREE.OrthographicCamera(
@@ -117,10 +133,10 @@ export class SoundcraftEngine {
       120
     );
 
-    this.ambientLight = new THREE.HemisphereLight('#b8d4f0', '#2d3f4d', 0.95);
+    this.ambientLight = new THREE.HemisphereLight('#c4d4e4', '#2c3947', 0.95);
     this.scene.add(this.ambientLight);
 
-    this.sunLight = new THREE.DirectionalLight('#fff4de', 1.65);
+    this.sunLight = new THREE.DirectionalLight('#fff9ef', 1.65);
     this.sunLight.position.set(14, 22, 12);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
@@ -200,6 +216,9 @@ export class SoundcraftEngine {
 
   public setViewMode(mode: ViewMode): void {
     this.viewMode = mode;
+    if (this.currentWorld) {
+      this.scene.fog = new THREE.FogExp2(this.currentWorld.palette.fog, mode === '2d' ? 0.0 : 0.003);
+    }
     if (mode === '2d') {
       this.targetElevation = Math.PI / 2 - 0.015;
       this.targetAzimuth = 0;
@@ -250,8 +269,13 @@ export class SoundcraftEngine {
       }
     });
     this.worldGroup.clear();
+    if (this.heightTexture) {
+      this.heightTexture.dispose();
+      this.heightTexture = null;
+    }
     this.waterMaterial = null;
     this.landmarkBeacons = [];
+    this.regionAnchors = [];
     this.weatherPoints = null;
     this.weatherVelocities = null;
   }
@@ -261,14 +285,14 @@ export class SoundcraftEngine {
     this.currentWorld = world;
     const p = world.palette;
 
-    // Scene atmosphere: clean neutral lighting so biome colors stay crisp
+    // Clean neutral lighting so biome colors stay crisp and true
     this.scene.background = new THREE.Color(p.sky);
     this.scene.fog = new THREE.FogExp2(p.fog, this.viewMode === '2d' ? 0.0 : 0.003);
     this.sunLight.color.set('#fff9ef');
     this.ambientLight.color.set('#c4d4e4');
     this.ambientLight.groundColor.set('#2c3947');
 
-    // 1. Single Terrain Mesh with Vertex Colors + Subtle Contour Rings (1 draw call!)
+    // 1. Single Terrain Mesh with Vertex Colors + Subtle Contour Rings
     const res = world.resolution;
     const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, res - 1, res - 1);
     geo.rotateX(-Math.PI / 2);
@@ -289,23 +313,29 @@ export class SoundcraftEngine {
     ];
 
     const yScale = world.elevationScale * 2.5;
+    const texData = new Uint8Array(res * res * 4);
+
     for (let i = 0; i < posAttr.count; i++) {
       const h = world.heights[i];
       const biome = world.biomes[i];
       const y = (h - world.seaLevel) * yScale;
       posAttr.setY(i, Math.max(-0.55, y));
 
+      const hv = Math.max(0, Math.min(255, Math.round(h * 255)));
+      texData[i * 4] = hv;
+      texData[i * 4 + 1] = hv;
+      texData[i * 4 + 2] = hv;
+      texData[i * 4 + 3] = 255;
+
       const baseCol = biomeColors[biome] ?? biomeColors[BIOME_INDEX.meadow];
       this.scratchColor.copy(baseCol);
 
-      // Subtle topographic contour lines for gorgeous 2D atlas feel
       if (h > world.seaLevel) {
         const contour = Math.abs(((h * 18) % 1) - 0.5);
         if (contour < 0.035) {
           this.scratchColor.multiplyScalar(0.84);
         } else {
-          const shade = 0.92 + h * 0.18;
-          this.scratchColor.multiplyScalar(shade);
+          this.scratchColor.multiplyScalar(0.92 + h * 0.18);
         }
       }
       colors[i * 3] = this.scratchColor.r;
@@ -327,7 +357,16 @@ export class SoundcraftEngine {
     terrainMesh.castShadow = this.quality === 'high';
     this.worldGroup.add(terrainMesh);
 
-    // 2. River ribbon (raised cleanly above terrain with high-contrast water tone)
+    // Compact heightmap DataTexture for animated shoreline foam
+    const heightTex = new THREE.DataTexture(texData, res, res, THREE.RGBAFormat);
+    heightTex.magFilter = THREE.LinearFilter;
+    heightTex.minFilter = THREE.LinearFilter;
+    heightTex.wrapS = THREE.ClampToEdgeWrapping;
+    heightTex.wrapT = THREE.ClampToEdgeWrapping;
+    heightTex.needsUpdate = true;
+    this.heightTexture = heightTex;
+
+    // 2. River ribbon
     if (world.river.length > 3) {
       const riverPts = world.river.map((pt) => {
         const gx = Math.max(0, Math.min(res - 1, Math.round((pt.x + 0.5) * (res - 1))));
@@ -349,7 +388,7 @@ export class SoundcraftEngine {
       this.worldGroup.add(riverMesh);
     }
 
-    // 3. GPU-Animated Water Plane (1 draw call, zero CPU vertex updates)
+    // 3. GPU-Animated Water Plane with Shoreline Foam
     const waterSegs = this.quality === 'high' ? 48 : 20;
     const waterGeo = new THREE.PlaneGeometry(WORLD_SIZE * 1.65, WORLD_SIZE * 1.65, waterSegs, waterSegs);
     this.waterMaterial = new THREE.ShaderMaterial({
@@ -360,6 +399,9 @@ export class SoundcraftEngine {
         uTime: { value: 0 },
         uBass: { value: 0 },
         uEnergy: { value: 0 },
+        uHeightMap: { value: heightTex },
+        uSeaLevel: { value: world.seaLevel },
+        uWorldSize: { value: WORLD_SIZE },
         uDeepColor: { value: new THREE.Color(p.deepWater) },
         uShallowColor: { value: new THREE.Color(p.shallowWater) },
       },
@@ -369,50 +411,72 @@ export class SoundcraftEngine {
     waterMesh.position.y = 0;
     this.worldGroup.add(waterMesh);
 
-    // 4. Instanced Props (1 draw call per kind!)
+    // 4. Instanced Props
     this.buildInstancedProps(world, yScale);
 
-    // 5. Landmark Beacons tied to song timestamps
+    // 5. Distinct Procedural 3D Landmark Models
     const accentCol = new THREE.Color(p.accent);
-    for (const lm of world.landmarks) {
+    const orderedLandmarks = [...world.landmarks].sort((a, b) => a.t - b.t);
+    const trailPts: THREE.Vector3[] = [];
+
+    for (const lm of orderedLandmarks) {
       const y = Math.max(0.08, (lm.height - world.seaLevel) * yScale);
       const lx = lm.x * WORLD_SIZE;
       const lz = lm.z * WORLD_SIZE;
 
-      const pillarH = 0.7 + lm.intensity * 0.65;
-      const pillarGeo = new THREE.CylinderGeometry(0.06, 0.14, pillarH, 6);
-      const pillarMat = new THREE.MeshStandardMaterial({
-        color: accentCol,
-        emissive: accentCol,
-        emissiveIntensity: 0.7,
-        roughness: 0.25,
+      const built = createLandmarkMesh(lm.kind, accentCol, lm.intensity, this.quality === 'high');
+      built.group.position.set(lx, y, lz);
+      this.worldGroup.add(built.group);
+      this.landmarkBeacons.push({
+        group: built.group,
+        ring: built.ring,
+        beacon: built.beacon,
+        landmark: lm,
       });
-      const pillar = new THREE.Mesh(pillarGeo, pillarMat);
-      pillar.position.set(lx, y + pillarH / 2, lz);
-      pillar.castShadow = this.quality === 'high';
-      this.worldGroup.add(pillar);
 
-      const ringGeo = new THREE.RingGeometry(0.22, 0.34, 24);
-      ringGeo.rotateX(-Math.PI / 2);
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: accentCol,
-        transparent: true,
-        opacity: 0.75,
-        side: THREE.DoubleSide,
-      });
-      const ring = new THREE.Mesh(ringGeo, ringMat);
-      ring.position.set(lx, y + 0.06, lz);
-      this.worldGroup.add(ring);
-
-      this.landmarkBeacons.push({ mesh: pillar, ring, landmark: lm });
+      trailPts.push(new THREE.Vector3(lx, y + 0.14, lz));
     }
 
-    // 6. Weather particles
+    // 6. Dashed Song-Journey Trail draped over the terrain
+    if (trailPts.length >= 2) {
+      const smoothCurve = new THREE.CatmullRomCurve3(trailPts);
+      const sampled = smoothCurve.getPoints(trailPts.length * 14).map((pt) => {
+        const nx = pt.x / WORLD_SIZE;
+        const nz = pt.z / WORLD_SIZE;
+        const gx = Math.max(0, Math.min(res - 1, Math.round((nx + 0.5) * (res - 1))));
+        const gz = Math.max(0, Math.min(res - 1, Math.round((nz + 0.5) * (res - 1))));
+        const h = world.heights[gz * res + gx];
+        const terrainY = Math.max(0.06, (h - world.seaLevel) * yScale + 0.16);
+        return new THREE.Vector3(pt.x, Math.max(terrainY, pt.y * 0.2 + terrainY * 0.8), pt.z);
+      });
+      const trailGeo = new THREE.BufferGeometry().setFromPoints(sampled);
+      const trailMat = new THREE.LineDashedMaterial({
+        color: '#fef3c7',
+        dashSize: 0.36,
+        gapSize: 0.22,
+        transparent: true,
+        opacity: 0.82,
+      });
+      const trailLine = new THREE.Line(trailGeo, trailMat);
+      trailLine.computeLineDistances();
+      this.worldGroup.add(trailLine);
+    }
+
+    // 7. Store region label anchors
+    this.regionAnchors = world.regions.map((region) => ({
+      region,
+      pos: new THREE.Vector3(
+        region.x * WORLD_SIZE,
+        Math.max(0.3, (region.height - world.seaLevel) * yScale + 0.45),
+        region.z * WORLD_SIZE
+      ),
+    }));
+
+    // 8. Weather particles
     this.buildWeather(world);
 
-    // Re-bake shadows ONCE for this world
     this.renderer.shadowMap.needsUpdate = true;
-    this.projectLandmarks(true);
+    this.projectOverlays(true);
   }
 
   private buildInstancedProps(world: WorldMap, yScale: number): void {
@@ -506,7 +570,6 @@ export class SoundcraftEngine {
         ? '#a7c8eb'
         : world.palette.sunColor;
 
-    // sizeAttenuation: false expects screen PIXELS (2.5 - 6.5 px), not world units!
     const size =
       world.weather === 'mist'
         ? 6.5
@@ -544,24 +607,41 @@ export class SoundcraftEngine {
     this.camera.updateProjectionMatrix();
   }
 
-  private projectLandmarks(force = false): void {
+  private projectOverlays(force = false): void {
     const now = performance.now();
     if (!force && now - this.lastProjectionTime < 32) return;
     this.lastProjectionTime = now;
-    if (!this.callbacks.onLandmarksProjected || this.landmarkBeacons.length === 0) return;
 
-    const items: ProjectedLandmark[] = this.landmarkBeacons.map(({ mesh, landmark }) => {
-      this.scratchVec.copy(mesh.position);
-      this.scratchVec.y += 0.55;
-      this.scratchVec.project(this.camera);
-      return {
-        landmark,
-        x: (this.scratchVec.x * 0.5 + 0.5) * this.width,
-        y: (-this.scratchVec.y * 0.5 + 0.5) * this.height,
-        visible: this.scratchVec.z >= -1 && this.scratchVec.z <= 1,
-      };
-    });
-    this.callbacks.onLandmarksProjected(items);
+    this.callbacks.onAzimuthChange?.(this.currentAzimuth);
+
+    if (this.callbacks.onLandmarksProjected && this.landmarkBeacons.length > 0) {
+      const items: ProjectedLandmark[] = this.landmarkBeacons.map(({ group, landmark }) => {
+        this.scratchVec.copy(group.position);
+        this.scratchVec.y += 1.25;
+        this.scratchVec.project(this.camera);
+        return {
+          landmark,
+          x: (this.scratchVec.x * 0.5 + 0.5) * this.width,
+          y: (-this.scratchVec.y * 0.5 + 0.5) * this.height,
+          visible: this.scratchVec.z >= -1 && this.scratchVec.z <= 1,
+        };
+      });
+      this.callbacks.onLandmarksProjected(items);
+    }
+
+    if (this.callbacks.onRegionsProjected && this.regionAnchors.length > 0) {
+      const items: ProjectedRegion[] = this.regionAnchors.map(({ pos, region }) => {
+        this.scratchVec.copy(pos);
+        this.scratchVec.project(this.camera);
+        return {
+          region,
+          x: (this.scratchVec.x * 0.5 + 0.5) * this.width,
+          y: (-this.scratchVec.y * 0.5 + 0.5) * this.height,
+          visible: this.scratchVec.z >= -1 && this.scratchVec.z <= 1,
+        };
+      });
+      this.callbacks.onRegionsProjected(items);
+    }
   }
 
   private loop = (): void => {
@@ -577,7 +657,6 @@ export class SoundcraftEngine {
     const audio = this.getAudioFrame();
     this.clockTime += dt * (1 + (audio.playing ? audio.energy * 0.85 : 0));
 
-    // Smooth camera interpolation (2D <-> 2.5D)
     if (this.autoOrbit && this.viewMode === '2.5d') {
       this.targetAzimuth += dt * 0.08;
     }
@@ -589,29 +668,29 @@ export class SoundcraftEngine {
     this.panZ += (this.targetPanZ - this.panZ) * lerpFactor;
     this.updateCameraTransform();
 
-    // Update GPU water shader uniforms
     if (this.waterMaterial) {
       this.waterMaterial.uniforms.uTime.value = this.clockTime;
       this.waterMaterial.uniforms.uBass.value = audio.bass;
       this.waterMaterial.uniforms.uEnergy.value = audio.energy;
     }
 
-    // Pulse landmarks gently with live beat / highlight active song section
     const playProgress = audio.duration > 0 ? audio.currentTime / audio.duration : -1;
     for (let i = 0; i < this.landmarkBeacons.length; i++) {
-      const { mesh, ring, landmark } = this.landmarkBeacons[i];
+      const { ring, beacon, landmark } = this.landmarkBeacons[i];
       const active = playProgress >= 0 && Math.abs(playProgress - landmark.t) < 0.08;
       const pulse = 1 + audio.beat * 0.35 + (active ? 0.5 + Math.sin(this.clockTime * 6) * 0.25 : 0);
       ring.scale.setScalar(pulse);
-      mesh.scale.y = 1 + (active ? 0.28 : audio.bass * 0.14);
+      if (beacon) {
+        beacon.scale.setScalar(1 + (active ? 0.3 : audio.bass * 0.16));
+      }
     }
 
-    // Drift weather particles
     if (this.weatherPoints && this.weatherVelocities && this.currentWorld) {
       const attr = this.weatherPoints.geometry.attributes.position as THREE.BufferAttribute;
       const arr = attr.array as Float32Array;
       const weather = this.currentWorld.weather;
-      const speedMult = weather === 'storm' ? 5.2 : weather === 'rain' ? 3.8 : weather === 'embers' ? -1.1 : 0.7;
+      const speedMult =
+        weather === 'storm' ? 5.2 : weather === 'rain' ? 3.8 : weather === 'embers' ? -1.1 : 0.7;
       for (let i = 0; i < this.weatherVelocities.length; i++) {
         const v = this.weatherVelocities[i];
         arr[i * 3 + 1] -= dt * v * speedMult;
@@ -626,9 +705,8 @@ export class SoundcraftEngine {
     }
 
     this.renderer.render(this.scene, this.camera);
-    this.projectLandmarks();
+    this.projectOverlays();
 
-    // FPS reporter
     this.fpsFrames++;
     if (now - this.fpsLastReport >= 500) {
       const fps = Math.round((this.fpsFrames * 1000) / (now - this.fpsLastReport));

@@ -1,0 +1,151 @@
+import * as THREE from 'three';
+import { LandmarkKind } from '../types';
+
+export interface BuiltLandmark {
+  group: THREE.Group;
+  ring: THREE.Mesh;
+  beacon?: THREE.Mesh;
+}
+
+export function createLandmarkMesh(
+  kind: LandmarkKind,
+  accentColor: THREE.Color,
+  intensity: number,
+  castShadow: boolean
+): BuiltLandmark {
+  const group = new THREE.Group();
+  const s = 0.85 + intensity * 0.35;
+
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: '#cbd5e1',
+    roughness: 0.88,
+    flatShading: true,
+  });
+  const darkStoneMat = new THREE.MeshStandardMaterial({
+    color: '#64748b',
+    roughness: 0.9,
+    flatShading: true,
+  });
+  const woodMat = new THREE.MeshStandardMaterial({
+    color: '#7c5338',
+    roughness: 0.9,
+    flatShading: true,
+  });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: accentColor,
+    emissive: accentColor,
+    emissiveIntensity: 0.68,
+    roughness: 0.25,
+    flatShading: true,
+  });
+
+  let beacon: THREE.Mesh | undefined;
+
+  if (kind === 'lighthouse') {
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.14 * s, 0.22 * s, 0.78 * s, 8), stoneMat);
+    base.position.y = 0.39 * s;
+    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.155 * s, 0.18 * s, 0.22 * s, 8), accentMat);
+    stripe.position.y = 0.42 * s;
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.18 * s, 0.22 * s, 8), darkStoneMat);
+    cap.position.y = 1.02 * s;
+    beacon = new THREE.Mesh(new THREE.SphereGeometry(0.11 * s, 8, 8), accentMat);
+    beacon.position.y = 0.85 * s;
+    group.add(base, stripe, beacon, cap);
+  } else if (kind === 'harbor') {
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(0.55 * s, 0.08 * s, 0.28 * s), woodMat);
+    deck.position.y = 0.14 * s;
+    for (const px of [-0.22, 0.22]) {
+      for (const pz of [-0.1, 0.1]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * s, 0.03 * s, 0.26 * s, 5), woodMat);
+        post.position.set(px * s, 0.1 * s, pz * s);
+        group.add(post);
+      }
+    }
+    beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.09 * s, 0), accentMat);
+    beacon.position.set(0.2 * s, 0.34 * s, 0);
+    group.add(deck, beacon);
+  } else if (kind === 'tower') {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * s, 0.2 * s, 0.92 * s, 6), darkStoneMat);
+    body.position.y = 0.46 * s;
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.19 * s, 0.14 * s, 0.18 * s, 6), stoneMat);
+    crown.position.y = 0.92 * s;
+    beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.12 * s, 0), accentMat);
+    beacon.position.y = 1.15 * s;
+    group.add(body, crown, beacon);
+  } else if (kind === 'ruins') {
+    const left = new THREE.Mesh(new THREE.BoxGeometry(0.12 * s, 0.56 * s, 0.12 * s), stoneMat);
+    left.position.set(-0.18 * s, 0.28 * s, 0);
+    const right = new THREE.Mesh(new THREE.BoxGeometry(0.12 * s, 0.42 * s, 0.12 * s), stoneMat);
+    right.position.set(0.18 * s, 0.21 * s, 0);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.52 * s, 0.1 * s, 0.14 * s), darkStoneMat);
+    lintel.position.set(-0.02 * s, 0.56 * s, 0);
+    lintel.rotation.z = -0.14;
+    beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.09 * s, 0), accentMat);
+    beacon.position.set(0, 0.22 * s, 0.12 * s);
+    group.add(left, right, lintel, beacon);
+  } else if (kind === 'summit') {
+    const cairn1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.2 * s, 0), darkStoneMat);
+    cairn1.position.y = 0.14 * s;
+    const cairn2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.13 * s, 0), stoneMat);
+    cairn2.position.y = 0.34 * s;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02 * s, 0.02 * s, 0.52 * s, 5), woodMat);
+    pole.position.y = 0.62 * s;
+    const flag = new THREE.Mesh(new THREE.ConeGeometry(0.14 * s, 0.24 * s, 3), accentMat);
+    flag.position.set(0.11 * s, 0.8 * s, 0);
+    flag.rotation.z = -Math.PI / 2;
+    beacon = flag;
+    group.add(cairn1, cairn2, pole, flag);
+  } else if (kind === 'observatory') {
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22 * s, 0.25 * s, 0.38 * s, 10), stoneMat);
+    base.position.y = 0.19 * s;
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22 * s, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+      darkStoneMat
+    );
+    dome.position.y = 0.38 * s;
+    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.04 * s, 0.055 * s, 0.34 * s, 6), accentMat);
+    scope.position.set(0.1 * s, 0.54 * s, 0);
+    scope.rotation.z = -0.6;
+    beacon = scope;
+    group.add(base, dome, scope);
+  } else {
+    // campfire
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2;
+      const pebble = new THREE.Mesh(new THREE.DodecahedronGeometry(0.055 * s, 0), darkStoneMat);
+      pebble.position.set(Math.cos(ang) * 0.17 * s, 0.05 * s, Math.sin(ang) * 0.17 * s);
+      group.add(pebble);
+    }
+    const log1 = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * s, 0.03 * s, 0.34 * s, 5), woodMat);
+    log1.rotation.z = Math.PI / 2;
+    log1.rotation.y = 0.5;
+    log1.position.y = 0.07 * s;
+    const log2 = log1.clone();
+    log2.rotation.y = -0.5;
+    beacon = new THREE.Mesh(new THREE.ConeGeometry(0.11 * s, 0.34 * s, 6), accentMat);
+    beacon.position.y = 0.22 * s;
+    group.add(log1, log2, beacon);
+  }
+
+  // Subtle selection / pulse ring on the ground
+  const ringGeo = new THREE.RingGeometry(0.28 * s, 0.4 * s, 24);
+  ringGeo.rotateX(-Math.PI / 2);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: accentColor,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+  });
+  const ring = new THREE.Mesh(ringGeo, ringMat);
+  ring.position.y = 0.05;
+  group.add(ring);
+
+  group.traverse((child) => {
+    if (child instanceof THREE.Mesh && child !== ring) {
+      child.castShadow = castShadow;
+      child.receiveShadow = castShadow;
+    }
+  });
+
+  return { group, ring, beacon };
+}
