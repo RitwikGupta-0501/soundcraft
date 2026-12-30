@@ -16,23 +16,7 @@ export function MapOverlays({ labels, azimuthRad, hasWorld, onSeek }: MapOverlay
     <>
       <div className="landmark-layer">
         {labels.map((l) => {
-          if (!l.visible) return null;
-          if (l.kind === 'region') {
-            return (
-              <div
-                key={l.id}
-                className="region-label"
-                style={{ left: l.x, top: l.y }}
-              >
-                <div>{l.text}</div>
-                {l.subtext && (
-                  <div style={{ fontSize: 8.5, letterSpacing: '0.12em', opacity: 0.75, marginTop: 1 }}>
-                    {l.subtext}
-                  </div>
-                )}
-              </div>
-            );
-          }
+          if (!l.visible || l.kind === 'region') return null;
           return (
             <button
               key={l.id}
