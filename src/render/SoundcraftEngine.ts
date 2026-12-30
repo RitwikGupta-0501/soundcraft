@@ -261,12 +261,12 @@ export class SoundcraftEngine {
     this.currentWorld = world;
     const p = world.palette;
 
-    // Scene atmosphere
+    // Scene atmosphere: clean neutral lighting so biome colors stay crisp
     this.scene.background = new THREE.Color(p.sky);
-    this.scene.fog = new THREE.FogExp2(p.fog, this.viewMode === '2d' ? 0.002 : 0.011);
-    this.sunLight.color.set(p.sunColor);
-    this.ambientLight.color.set(p.ambientColor);
-    this.ambientLight.groundColor.set(p.deepWater);
+    this.scene.fog = new THREE.FogExp2(p.fog, this.viewMode === '2d' ? 0.0 : 0.003);
+    this.sunLight.color.set('#fff9ef');
+    this.ambientLight.color.set('#c4d4e4');
+    this.ambientLight.groundColor.set('#2c3947');
 
     // 1. Single Terrain Mesh with Vertex Colors + Subtle Contour Rings (1 draw call!)
     const res = world.resolution;
@@ -327,23 +327,23 @@ export class SoundcraftEngine {
     terrainMesh.castShadow = this.quality === 'high';
     this.worldGroup.add(terrainMesh);
 
-    // 2. River ribbon
+    // 2. River ribbon (raised cleanly above terrain with high-contrast water tone)
     if (world.river.length > 3) {
       const riverPts = world.river.map((pt) => {
         const gx = Math.max(0, Math.min(res - 1, Math.round((pt.x + 0.5) * (res - 1))));
         const gz = Math.max(0, Math.min(res - 1, Math.round((pt.z + 0.5) * (res - 1))));
         const h = world.heights[gz * res + gx];
-        const y = Math.max(0.03, (h - world.seaLevel) * yScale + 0.045);
+        const y = Math.max(0.06, (h - world.seaLevel) * yScale + 0.14);
         return new THREE.Vector3(pt.x * WORLD_SIZE, y, pt.z * WORLD_SIZE);
       });
       const curve = new THREE.CatmullRomCurve3(riverPts);
-      const tubeGeo = new THREE.TubeGeometry(curve, Math.max(12, riverPts.length * 2), 0.09, 6, false);
+      const tubeGeo = new THREE.TubeGeometry(curve, Math.max(18, riverPts.length * 3), 0.13, 6, false);
       const riverMat = new THREE.MeshStandardMaterial({
-        color: p.shallowWater,
-        roughness: 0.25,
-        metalness: 0.2,
+        color: '#67e8f9',
+        roughness: 0.18,
+        metalness: 0.15,
         emissive: p.shallowWater,
-        emissiveIntensity: 0.2,
+        emissiveIntensity: 0.35,
       });
       const riverMesh = new THREE.Mesh(tubeGeo, riverMat);
       this.worldGroup.add(riverMesh);
@@ -506,13 +506,24 @@ export class SoundcraftEngine {
         ? '#a7c8eb'
         : world.palette.sunColor;
 
-    const size = world.weather === 'mist' ? 0.24 : world.weather === 'embers' ? 0.14 : 0.11;
+    // sizeAttenuation: false expects screen PIXELS (2.5 - 6.5 px), not world units!
+    const size =
+      world.weather === 'mist'
+        ? 6.5
+        : world.weather === 'embers'
+        ? 4.2
+        : world.weather === 'snow'
+        ? 3.8
+        : world.weather === 'storm' || world.weather === 'rain'
+        ? 3.2
+        : 2.6;
     const mat = new THREE.PointsMaterial({
       color,
       size,
       transparent: true,
-      opacity: world.weather === 'clear' ? 0.28 : 0.62,
+      opacity: world.weather === 'clear' ? 0.35 : world.weather === 'mist' ? 0.38 : 0.78,
       sizeAttenuation: false,
+      depthWrite: false,
     });
 
     this.weatherPoints = new THREE.Points(geo, mat);

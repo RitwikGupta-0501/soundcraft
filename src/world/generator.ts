@@ -69,10 +69,22 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
   const palette = selectPalette(dna);
   const weather = selectWeather(dna);
 
-  const seaLevel = 0.29 + (0.5 - dna.energy) * 0.05;
-  const jagged = 0.25 + dna.grit * 0.55 + Math.max(0, dna.bpm - 85) / 170;
-  const noiseScale = 2.6 + dna.arousal * 1.65;
-  const elevationScale = 0.9 + dna.energy * 0.75 + dna.arousal * 0.35;
+  const seaLevel = 0.24 + (0.5 - dna.energy) * 0.14 + (rand() - 0.5) * 0.08;
+  const jagged = 0.25 + dna.grit * 0.55 + Math.max(0, dna.bpm - 85) / 160;
+  const noiseScale = 2.4 + dna.arousal * 1.9 + rand() * 0.9;
+  const elevationScale = 0.95 + dna.energy * 0.8 + dna.arousal * 0.4;
+
+  // Choose a distinct landmass archetype deterministically per song
+  const archetypePick = dna.seed % 4;
+  // 0: Archipelago, 1: Twin Peaks, 2: Crescent Atoll, 3: Ridge Continent
+  const angleOffset = rand() * Math.PI * 2;
+  const cosA = Math.cos(angleOffset);
+  const sinA = Math.sin(angleOffset);
+  const stretchX = 0.9 + rand() * 0.55;
+  const stretchZ = 0.9 + rand() * 0.55;
+  const warpStrength = 0.28 + rand() * 0.22;
+  const offX = (rand() - 0.5) * 0.14;
+  const offZ = (rand() - 0.5) * 0.14;
 
   const biomeCounts = new Uint32Array(BIOME_LABELS.length);
 
@@ -83,10 +95,11 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
       const vx = gx / (resolution - 1);
       const nx = vx - 0.5;
 
-      // Slight organic domain warp so coastlines feel hand-drawn
-      const warpX = (fbm2D(vx * 3.1, vz * 3.1, dna.seed + 71, 3) - 0.5) * 0.19;
-      const warpZ = (fbm2D(vx * 3.1, vz * 3.1, dna.seed + 193, 3) - 0.5) * 0.19;
-      const dist = Math.hypot((nx + warpX * 0.45) * 1.06, (nz + warpZ * 0.45) * 1.24);
+      // Rotated & warped coordinates for wild, unique coastlines
+      const rx = (nx - offX) * cosA - (nz - offZ) * sinA;
+      const rz = (nx - offX) * sinA + (nz - offZ) * cosA;
+      const warpX = (fbm2D(vx * 3.2, vz * 3.2, dna.seed + 71, 3) - 0.5) * warpStrength;
+      const warpZ = (fbm2D(vx * 3.2, vz * 3.2, dna.seed + 193, 3) - 0.5) * warpStrength;
 
       const base = fbm2D(
         (vx + warpX) * noiseScale,
@@ -95,20 +108,44 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
         5
       );
       const ridge = ridgedFbm2D(
-        (vx + warpX * 0.5) * (noiseScale * 1.15),
-        (vz + warpZ * 0.5) * (noiseScale * 1.15),
+        (vx + warpX * 0.6) * (noiseScale * 1.25),
+        (vz + warpZ * 0.6) * (noiseScale * 1.25),
         dna.seed + 409,
         4
       );
 
+      // Shape envelope varies dramatically by archetype
+      let envelope = 0;
+      const dist = Math.hypot((rx + warpX * 0.5) * stretchX, (rz + warpZ * 0.5) * stretchZ);
+      if (archetypePick === 0) {
+        // Archipelago: wide low falloff so noise carves multiple distinct islands
+        const outer = Math.max(0, 1 - Math.pow(dist / 0.52, 2.0));
+        const cluster = fbm2D(vx * 3.6, vz * 3.6, dna.seed + 777, 2);
+        envelope = outer * (0.45 + cluster * 0.9);
+      } else if (archetypePick === 1) {
+        // Twin Peaks: two separated landmasses / summits
+        const d1 = Math.hypot((rx + 0.17 + warpX * 0.3) * 1.25, (rz - 0.05 + warpZ * 0.3) * 1.15);
+        const d2 = Math.hypot((rx - 0.17 + warpX * 0.3) * 1.25, (rz + 0.06 + warpZ * 0.3) * 1.15);
+        const e1 = Math.max(0, 1 - Math.pow(d1 / 0.34, 1.9));
+        const e2 = Math.max(0, 1 - Math.pow(d2 / 0.32, 1.9));
+        envelope = Math.max(e1, e2);
+      } else if (archetypePick === 2) {
+        // Crescent Atoll: lagoon carved inside a curved ring
+        const ring = Math.max(0, 1 - Math.abs(dist - 0.25) / 0.19);
+        const gap = 0.55 + 0.45 * Math.cos(Math.atan2(rz, rx) - angleOffset);
+        envelope = ring * (0.55 + 0.55 * gap);
+      } else {
+        // Ridge Continent: elongated spine with sharp fjords
+        const spine = Math.max(0, 1 - Math.pow(Math.hypot(rx * 0.85, rz * 1.55) / 0.46, 1.8));
+        envelope = spine;
+      }
+
       // Song timeline shapes height across X axis (intro -> peaks -> outro)
       const timelineSample = sampleTimeline(dna, vx);
-      const timelineBoost = (timelineSample.energy - 0.38) * 0.28 + (timelineSample.bass - 0.4) * 0.08;
+      const timelineBoost = (timelineSample.energy - 0.42) * 0.36 + (timelineSample.bass - 0.45) * 0.12;
 
-      // Smooth island envelope
-      const falloff = Math.max(0, 1 - Math.pow(dist / 0.49, 2.25));
-      const combined = base * (1 - jagged * 0.42) + ridge * (jagged * 0.42);
-      const h = Math.max(0, Math.min(1, falloff * (0.28 + combined * 0.88 + timelineBoost)));
+      const combined = base * (1 - jagged * 0.48) + ridge * (jagged * 0.48);
+      const h = Math.max(0, Math.min(1, envelope * (0.14 + combined * 1.05 + timelineBoost)));
 
       const idx = gz * resolution + gx;
       heights[idx] = h;
@@ -210,8 +247,10 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
       }
     }
     if (bestNx === rx && bestNz === rz) {
-      rx += (rand() - 0.5) * step * 1.5;
-      rz += (rand() < 0.5 ? -1 : 1) * step * 1.5;
+      // Push gently outward toward the sea when hitting a flat local pocket
+      const mag = Math.hypot(rx, rz) || 0.01;
+      rx += (rx / mag) * step * 1.9 + (rand() - 0.5) * step * 1.2;
+      rz += (rz / mag) * step * 1.9 + (rand() - 0.5) * step * 1.2;
     } else {
       rx = bestNx;
       rz = bestNz;
