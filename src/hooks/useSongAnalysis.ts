@@ -1,32 +1,26 @@
 import { useCallback, useState } from 'react';
-import { DEMO_TRACKS, renderDemoTrack } from '../audio/demos';
 import { analyzeAudio } from '../audio/providers';
 import { AnalysisLevel, AudioDNA, L3Config, WorldMap } from '../types';
 import { generateWorld } from '../world/generator';
 
 interface UseSongAnalysisOptions {
-  initialDemoId: string;
   onWorldReady: (world: WorldMap) => void;
   onBufferReady: (buffer: AudioBuffer) => void;
   decodeAudioFile: (file: File) => Promise<AudioBuffer>;
 }
 
 export function useSongAnalysis({
-  initialDemoId,
   onWorldReady,
   onBufferReady,
   decodeAudioFile,
 }: UseSongAnalysisOptions) {
-  const initialDemo = DEMO_TRACKS.find((d) => d.id === initialDemoId) ?? DEMO_TRACKS[0];
-
-  const [selectedDemoId, setSelectedDemoId] = useState<string>(initialDemo.id);
-  const [trackTitle, setTrackTitle] = useState<string>(initialDemo.title);
+  const [trackTitle, setTrackTitle] = useState<string>('');
   const [level, setLevel] = useState<AnalysisLevel>(1);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [dnaByLevel, setDnaByLevel] = useState<Partial<Record<AnalysisLevel, AudioDNA>>>({});
   const [currentWorld, setCurrentWorld] = useState<WorldMap | null>(null);
   const [l3Config, setL3Config] = useState<L3Config>({
-    lyrics: initialDemo.sampleLyrics,
+    lyrics: '',
     llmEndpoint: '',
     llmApiKey: '',
     llmModel: 'gpt-4o-mini',
@@ -60,28 +54,9 @@ export function useSongAnalysis({
     [applyWorld]
   );
 
-  const loadDemo = useCallback(
-    async (demoId: string) => {
-      const spec = DEMO_TRACKS.find((d) => d.id === demoId);
-      if (!spec) return;
-      setSelectedDemoId(demoId);
-      setTrackTitle(spec.title);
-      setIsAnalyzing(true);
-
-      const nextCfg = { ...l3Config, lyrics: spec.sampleLyrics };
-      setL3Config(nextCfg);
-
-      const buf = await renderDemoTrack(spec);
-      onBufferReady(buf);
-      await runAllLevels(buf, spec.title, nextCfg, level);
-    },
-    [l3Config, level, onBufferReady, runAllLevels]
-  );
-
   const uploadFile = useCallback(
     async (file: File) => {
       setIsAnalyzing(true);
-      setSelectedDemoId('upload');
       const cleanName = file.name.replace(/\.[^.]+$/, '');
       setTrackTitle(cleanName);
       try {
@@ -90,7 +65,10 @@ export function useSongAnalysis({
         await runAllLevels(buf, cleanName, l3Config, level);
       } catch {
         setIsAnalyzing(false);
-        alert('Could not decode that audio file. Please try MP3, WAV, or OGG.');
+        setTrackTitle('');
+        alert(
+          'Could not decode that audio file. Supported formats depend on your browser (typically MP3, WAV, OGG, M4A/AAC, FLAC, WebM).'
+        );
       }
     },
     [decodeAudioFile, l3Config, level, onBufferReady, runAllLevels]
@@ -122,7 +100,6 @@ export function useSongAnalysis({
   );
 
   return {
-    selectedDemoId,
     trackTitle,
     level,
     isAnalyzing,
@@ -131,7 +108,6 @@ export function useSongAnalysis({
     currentWorld,
     l3Config,
     setL3Config,
-    loadDemo,
     uploadFile,
     switchLevel,
     refreshL3,

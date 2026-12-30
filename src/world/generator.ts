@@ -1,4 +1,4 @@
-import { AudioDNA, Landmark, LandmarkKind, PropPlacement, WorldMap } from '../types';
+import { AudioDNA, Landmark, PropPlacement, WorldMap } from '../types';
 import { fbm2D, mulberry32, ridgedFbm2D } from './noise';
 import { selectPalette, selectWeather } from './palettes';
 
@@ -60,13 +60,6 @@ function classifyBiome(
   if (h > 0.49) return BIOME_INDEX.highland;
   if (localMoisture > 0.46 - dna.bass * 0.14) return BIOME_INDEX.forest;
   return BIOME_INDEX.meadow;
-}
-
-function pickLandmarkKind(index: number, h: number, seaLevel: number, dna: AudioDNA): LandmarkKind {
-  if (h < seaLevel + 0.07) return index === 0 ? 'harbor' : 'lighthouse';
-  if (h > 0.72) return dna.arousal > 0.6 ? 'tower' : 'summit';
-  if (dna.valence > 0.55) return index % 2 === 0 ? 'observatory' : 'campfire';
-  return index % 2 === 0 ? 'ruins' : 'tower';
 }
 
 export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
@@ -166,12 +159,10 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
     }
 
     const h = sampleH(bestX, bestZ);
-    const kind = pickLandmarkKind(i, h, seaLevel, dna);
     const name = dna.landmarkNames[i] ?? peak.label;
 
     return {
       id: `lm-${i}-${dna.level}`,
-      kind,
       name,
       x: bestX,
       z: bestZ,

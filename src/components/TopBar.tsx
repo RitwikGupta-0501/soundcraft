@@ -26,8 +26,8 @@ interface TopBarProps {
 
 const LEVEL_OPTIONS: Array<SegmentedOption<AnalysisLevel>> = [
   { value: 1, label: 'L1 DSP', title: 'Level 1: Pure DSP (Web Worker FFT)' },
-  { value: 2, label: 'L2 ML', title: 'Level 2: Acoustic MIR Model (Essentia-Ready)' },
-  { value: 3, label: 'L3 Lore', title: 'Level 3: Lyrics + LLM Worldsmith' },
+  { value: 2, label: 'L2 MIR', title: 'Level 2: Extended MIR Heuristics' },
+  { value: 3, label: 'L3 Lore', title: 'Level 3: Lyrics + Optional LLM' },
 ];
 
 const VIEW_OPTIONS: Array<SegmentedOption<ViewMode>> = [
@@ -70,9 +70,9 @@ export function TopBar({
           <Compass size={15} color="#38bdf8" />
           <span className="brand-name">Soundcraft</span>
         </div>
-        <h1 className="world-title">{activeDNA?.worldTitle ?? 'Loading World...'}</h1>
+        <h1 className="world-title">{activeDNA?.worldTitle ?? 'No Track Loaded'}</h1>
         <div className="world-subtitle">
-          {activeDNA?.worldSubtitle ?? 'Drop an audio file or pick a demo synth'}
+          {activeDNA?.worldSubtitle ?? 'Drop an audio file to craft its map'}
         </div>
       </div>
 

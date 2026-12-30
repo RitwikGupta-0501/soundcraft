@@ -12,7 +12,7 @@ interface CompareDrawerProps {
 
 const LEVEL_NAMES: Record<AnalysisLevel, string> = {
   1: 'DSP',
-  2: 'MIR Model',
+  2: 'MIR Heuristics',
   3: 'Lyrics + LLM',
 };
 

@@ -18,7 +18,10 @@ function getDSPWorker(): Worker | null {
   return workerInstance;
 }
 
-function downsampleMono(buffer: AudioBuffer, maxSamples = 22050 * 45): { samples: Float32Array; sampleRate: number } {
+function downsampleMono(
+  buffer: AudioBuffer,
+  maxSamples = 22050 * 45
+): { samples: Float32Array; sampleRate: number } {
   const ch0 = buffer.getChannelData(0);
   const ch1 = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : null;
   const total = ch0.length;
@@ -82,7 +85,6 @@ function inferTags(dsp: DSPResult): string[] {
 interface SemanticLore {
   worldTitle: string;
   worldSubtitle: string;
-  regionNames: string[];
   landmarkNames: string[];
   extractedThemes: string[];
   usedLLM: boolean;
@@ -92,35 +94,30 @@ const THEME_LEXICON: Array<{
   words: string[];
   theme: string;
   titles: string[];
-  regions: string[];
   landmarks: string[];
 }> = [
   {
     words: ['harbor', 'pier', 'tide', 'sea', 'ocean', 'wave', 'shore', 'coast', 'lantern', 'salt', 'fog'],
     theme: 'Maritime',
     titles: ['Isle of Lanterns', 'The Driftwood Archipelago', 'Tidehaven Atoll'],
-    regions: ['Saltwind Reach', 'Lantern Bay', 'Fogbank Shoals'],
     landmarks: ['Harbor Bell', 'Driftwood Pier', 'Amber Beacon', 'Tidewatch Point', 'Mist Cove', 'Quiet Quay'],
   },
   {
     words: ['neon', 'chrome', 'highway', 'skyline', 'electric', 'violet', 'midnight', 'tower', 'glass', 'rain'],
     theme: 'Cyber-Nocturne',
     titles: ['Neon Meridian', 'The Violet Skyline', 'Mirage Causeway'],
-    regions: ['Chrome District', 'Rain-Slick Quay', 'Signal Spire'],
     landmarks: ['Relay Citadel', 'Prism Overpass', 'Midnight Beacon', 'Glass Obelisk', 'Pulse Tower', 'Echo Terminal'],
   },
   {
     words: ['thunder', 'storm', 'lightning', 'ash', 'ember', 'volcanic', 'basalt', 'stone', 'iron', 'scar', 'fire'],
     theme: 'Volcanic Storm',
     titles: ['Obsidian Caldera', 'The Ashen Throne', 'Squallbreaker Isle'],
-    regions: ['Basalt Reach', 'Ember Hollow', 'Iron Tempest'],
     landmarks: ['Thunderforge', 'Ashfall Crag', 'Lightning Spire', 'Cinder Monolith', 'Basalt Gate', 'Storm Crest'],
   },
   {
     words: ['gold', 'sun', 'snow', 'pine', 'valley', 'river', 'summit', 'crystal', 'frost', 'morning', 'ridge'],
     theme: 'Alpine Dawn',
     titles: ['Sunbreak Massif', 'The Silver Valley', 'Frostglow Highlands'],
-    regions: ['Pinecrest Terrace', 'Crystal Basin', 'Sunlit Pass'],
     landmarks: ['Dawnspire', 'Silver Rapids', 'Frostglass Peak', 'Amber Meadow', 'Whispering Pines', 'Skyward Cairn'],
   },
 ];
@@ -132,18 +129,21 @@ function extractLocalLore(title: string, lyrics: string, dsp: DSPResult): Semant
     hits: entry.words.reduce((acc, w) => acc + (lower.includes(w) ? 1 : 0), 0),
   })).sort((a, b) => b.hits - a.hits);
 
-  const top = scored[0].hits > 0 ? scored[0].entry : dsp.valence > 0.52 ? THEME_LEXICON[3] : THEME_LEXICON[0];
+  const top =
+    scored[0].hits > 0
+      ? scored[0].entry
+      : dsp.valence > 0.52
+      ? THEME_LEXICON[3]
+      : THEME_LEXICON[0];
   const themes = scored.filter((s) => s.hits > 0).map((s) => s.entry.theme);
   if (themes.length === 0) themes.push(top.theme);
 
   const pick = (arr: string[], offset: number) => arr[(dsp.seed + offset) % arr.length];
-  const cleanTitle = title.trim();
-  const worldTitle = lyrics.trim() ? pick(top.titles, 0) : `${cleanTitle} Isle`;
+  const worldTitle = lyrics.trim() ? pick(top.titles, 0) : `${title.trim()} Isle`;
 
   return {
     worldTitle,
     worldSubtitle: `Themes: ${themes.join(' · ')} — shaped by lyrics & ${dsp.key} acoustics`,
-    regionNames: top.regions,
     landmarkNames: top.landmarks,
     extractedThemes: themes,
     usedLLM: false,
@@ -164,12 +164,12 @@ async function fetchLLMLore(
     if (config.llmApiKey.trim()) {
       headers.Authorization = `Bearer ${config.llmApiKey.trim()}`;
     }
-    const prompt = `Create evocative cartographic world names for a song titled "${title}".
+    const prompt = `Create evocative cartographic names for a song titled "${title}".
 Audio profile: ${dsp.bpm} BPM, key ${dsp.key}, valence ${dsp.valence.toFixed(2)}, arousal ${dsp.arousal.toFixed(2)}.
 Lyrics:\n${config.lyrics.slice(0, 1200)}
 
 Respond ONLY with compact JSON:
-{"worldTitle":"...","worldSubtitle":"...","regionNames":["...","...","..."],"landmarkNames":["...","...","...","...","...","..."],"extractedThemes":["...","..."]}`;
+{"worldTitle":"...","worldSubtitle":"...","landmarkNames":["...","...","...","...","...","..."],"extractedThemes":["...","..."]}`;
 
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -190,9 +190,10 @@ Respond ONLY with compact JSON:
     return {
       worldTitle: String(parsed.worldTitle),
       worldSubtitle: String(parsed.worldSubtitle || 'Named by LLM Worldsmith'),
-      regionNames: Array.isArray(parsed.regionNames) ? parsed.regionNames.map(String) : ['Central Reach'],
       landmarkNames: parsed.landmarkNames.map(String),
-      extractedThemes: Array.isArray(parsed.extractedThemes) ? parsed.extractedThemes.map(String) : ['Custom Lore'],
+      extractedThemes: Array.isArray(parsed.extractedThemes)
+        ? parsed.extractedThemes.map(String)
+        : ['Custom Lore'],
       usedLLM: true,
     };
   } catch {
@@ -234,7 +235,6 @@ export async function analyzeAudio(
       mood,
       worldTitle: `${trackTitle} Sector`,
       worldSubtitle: `Raw FFT profile · ${dsp.bpm} BPM · ${dsp.key}`,
-      regionNames: ['Low-Freq Basin', 'Midrange Slope', 'High-Freq Ridge'],
       landmarkNames: dsp.peaks.map((p, i) => `Peak ${i + 1} (${Math.round(p.time)}s)`),
       timeline: dsp.timeline,
       peaks: dsp.peaks,
@@ -247,7 +247,7 @@ export async function analyzeAudio(
     };
   }
 
-  // Level 2: Acoustic MIR / Model-Ready Engine (Essentia-style descriptors)
+  // Level 2: Extended MIR Heuristics (harmonic ratio, rolloff, dynamic range)
   const refinedValence = Math.min(
     1,
     Math.max(0, dsp.valence * 0.72 + dsp.harmonicRatio * 0.18 + (dsp.mode === 'major' ? 0.1 : -0.05))
@@ -261,15 +261,6 @@ export async function analyzeAudio(
   if (dsp.dynamicRange > 0.65) tags.push('Cinematic');
   if (dsp.spectralRolloff > 0.55) tags.push('Airy-Mix');
 
-  const mirRegionNames =
-    refinedArousal > 0.6
-      ? refinedValence < 0.5
-        ? ['Iron Shelf', 'Tempest Caldera', 'Surge Ridge']
-        : ['Radiant Coast', 'Solar Highlands', 'Crestwind Plateau']
-      : refinedValence < 0.5
-      ? ['Veiled Lagoon', 'Hollow Marsh', 'Dusk Terrace']
-      : ['Amber Shallows', 'Meadow Reach', 'Sunlit Terrace'];
-
   const mirLandmarks = [
     'Cadence Spire',
     'Harmonic Arch',
@@ -282,7 +273,7 @@ export async function analyzeAudio(
   if (level === 2) {
     return {
       level: 2,
-      engineName: 'L2 · MIR Acoustic Model (Essentia-Ready)',
+      engineName: 'L2 · Extended MIR Heuristics',
       trackTitle,
       duration: buffer.duration,
       seed: dsp.seed,
@@ -302,20 +293,19 @@ export async function analyzeAudio(
       mood: refinedMood,
       worldTitle: `${refinedMood.split(' ')[0]} ${trackTitle}`,
       worldSubtitle: `MIR descriptors · Danceability ${(dsp.danceability * 100).toFixed(0)}% · Harmonic ${(dsp.harmonicRatio * 100).toFixed(0)}%`,
-      regionNames: mirRegionNames,
       landmarkNames: dsp.peaks.map((_, i) => mirLandmarks[i % mirLandmarks.length]),
       timeline: dsp.timeline,
       peaks: dsp.peaks,
       insights: [
         `Harmonic/noise separation ratio: ${(dsp.harmonicRatio * 100).toFixed(0)}%`,
         `Spectral rolloff (85% energy): ${(dsp.spectralRolloff * 100).toFixed(0)}%`,
-        `Dynamic range & groove index boost mood accuracy over L1.`,
+        `Dynamic range & groove index refine valence/arousal over L1.`,
       ],
       analysisMs: Math.round(performance.now() - t0),
     };
   }
 
-  // Level 3: Lyrics + LLM Worldsmith
+  // Level 3: Lyrics Semantic Extraction + Optional LLM Endpoint
   const llmLore = await fetchLLMLore(trackTitle, dsp, l3Config);
   const lore = llmLore ?? extractLocalLore(trackTitle, l3Config.lyrics, dsp);
 
@@ -341,16 +331,15 @@ export async function analyzeAudio(
     mood: refinedMood,
     worldTitle: lore.worldTitle,
     worldSubtitle: lore.worldSubtitle,
-    regionNames: lore.regionNames,
     landmarkNames: lore.landmarkNames,
     timeline: dsp.timeline,
     peaks: dsp.peaks,
     insights: [
       lore.usedLLM
         ? `Generated custom lore via LLM (${l3Config.llmModel || 'default'}).`
-        : `Extracted imagery locally from ${l3Config.lyrics.trim() ? 'song lyrics' : 'track title'} (add an LLM endpoint for AI lore).`,
+        : `Extracted imagery locally from ${l3Config.lyrics.trim() ? 'song lyrics' : 'track title'}.`,
       `Detected themes: ${lore.extractedThemes.join(', ')}`,
-      `Combines L2 acoustics with semantic naming for landmarks & regions.`,
+      `Combines L2 acoustics with semantic naming for landmarks.`,
     ],
     analysisMs: Math.round(performance.now() - t0),
   };

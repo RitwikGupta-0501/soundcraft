@@ -1,18 +1,16 @@
 import { Sparkles, Upload, X } from 'lucide-react';
-import { DEMO_TRACKS } from '../audio/demos';
 import { AnalysisLevel, AudioDNA, L3Config, WorldMap } from '../types';
 import { StatBox } from './ui/StatBox';
 import { TagList } from './ui/TagList';
 
 interface SidebarProps {
   open: boolean;
-  selectedDemoId: string;
   level: AnalysisLevel;
   activeDNA: AudioDNA | null;
   currentWorld: WorldMap | null;
   l3Config: L3Config;
+  hasAudio: boolean;
   onToggleOpen: (open: boolean) => void;
-  onSelectDemo: (id: string) => void;
   onUploadFile: (file: File) => void;
   onL3ConfigChange: (next: L3Config) => void;
   onRefreshL3: () => void;
@@ -20,13 +18,12 @@ interface SidebarProps {
 
 export function Sidebar({
   open,
-  selectedDemoId,
   level,
   activeDNA,
   currentWorld,
   l3Config,
+  hasAudio,
   onToggleOpen,
-  onSelectDemo,
   onUploadFile,
   onL3ConfigChange,
   onRefreshL3,
@@ -61,10 +58,10 @@ export function Sidebar({
         </div>
         <label className="upload-zone">
           <Upload size={13} />
-          <span>Upload MP3 / WAV / OGG</span>
+          <span>Upload Audio File</span>
           <input
             type="file"
-            accept="audio/*"
+            accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.webm"
             hidden
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -72,22 +69,8 @@ export function Sidebar({
             }}
           />
         </label>
-
-        <div className="demo-list">
-          {DEMO_TRACKS.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              className={`demo-btn ${selectedDemoId === d.id ? 'active' : ''}`}
-              onClick={() => onSelectDemo(d.id)}
-            >
-              <div className="demo-title">
-                <span>{d.title}</span>
-                <span style={{ color: '#9aa7b8', fontSize: 10 }}>{d.bpm} BPM</span>
-              </div>
-              <div className="demo-meta">{d.description}</div>
-            </button>
-          ))}
+        <div className="demo-meta" style={{ textAlign: 'center' }}>
+          MP3 · WAV · OGG · M4A · AAC · FLAC · WebM
         </div>
       </div>
 
@@ -164,7 +147,8 @@ export function Sidebar({
         <button
           type="button"
           className="icon-btn"
-          style={{ justifyContent: 'center' }}
+          style={{ justifyContent: 'center', opacity: hasAudio ? 1 : 0.5 }}
+          disabled={!hasAudio}
           onClick={onRefreshL3}
         >
           <Sparkles size={13} /> Regenerate L3 Lore

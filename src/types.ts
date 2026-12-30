@@ -17,15 +17,6 @@ export type BiomeId =
   | 'snow'
   | 'volcanic';
 
-export type LandmarkKind =
-  | 'lighthouse'
-  | 'ruins'
-  | 'tower'
-  | 'summit'
-  | 'campfire'
-  | 'observatory'
-  | 'harbor';
-
 export interface TimelineSample {
   /** Normalized position in song [0..1] */
   t: number;
@@ -82,14 +73,13 @@ export interface AudioDNA {
   key: string;
   /** Mode derived from chroma/template matching */
   mode: 'major' | 'minor';
-  /** High-level genre/style tags */
+  /** High-level style tags */
   tags: string[];
   /** Mood descriptor */
   mood: string;
-  /** World naming & lore (enriched in Level 3) */
+  /** World naming & subtitle (enriched in Level 3) */
   worldTitle: string;
   worldSubtitle: string;
-  regionNames: string[];
   landmarkNames: string[];
   /** Per-window timeline samples for geography shaping */
   timeline: TimelineSample[];
@@ -103,7 +93,6 @@ export interface AudioDNA {
 
 export interface Landmark {
   id: string;
-  kind: LandmarkKind;
   name: string;
   /** Normalized map coordinate [-0.5..0.5] */
   x: number;
@@ -147,7 +136,7 @@ export interface ColorPalette {
 
 export interface WorldMap {
   dna: AudioDNA;
-  /** Grid resolution (e.g., 128 x 128) */
+  /** Grid resolution (e.g., 112 x 112) */
   resolution: number;
   /** Terrain heights [0..1], length = resolution * resolution */
   heights: Float32Array;
@@ -180,19 +169,6 @@ export interface LiveAudioFrame {
   currentTime: number;
   duration: number;
   playing: boolean;
-}
-
-export interface DemoTrackSpec {
-  id: string;
-  title: string;
-  artist: string;
-  description: string;
-  bpm: number;
-  key: string;
-  mode: 'major' | 'minor';
-  duration: number;
-  style: 'lofi' | 'synthwave' | 'storm' | 'alpine';
-  sampleLyrics: string;
 }
 
 export interface L3Config {

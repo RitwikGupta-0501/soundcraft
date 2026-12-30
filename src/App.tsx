@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { DEMO_TRACKS } from './audio/demos';
+import { Upload } from 'lucide-react';
 import { CompareDrawer } from './components/CompareDrawer';
 import { LandmarkPins } from './components/LandmarkPins';
 import { PlayerBar } from './components/PlayerBar';
@@ -28,7 +28,6 @@ export function App() {
   }, []);
 
   const analysis = useSongAnalysis({
-    initialDemoId: DEMO_TRACKS[1].id,
     onWorldReady: handleWorldReady,
     onBufferReady: player.setBuffer,
     decodeAudioFile: player.decodeAudioFile,
@@ -50,12 +49,6 @@ export function App() {
       engineRef.current = null;
     };
   }, [player.getLiveFrame]);
-
-  // Load initial demo on mount
-  useEffect(() => {
-    void analysis.loadDemo(DEMO_TRACKS[1].id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const handleViewModeChange = (mode: ViewMode) => {
     setViewMode(mode);
@@ -84,6 +77,8 @@ export function App() {
     if (f) void analysis.uploadFile(f);
   };
 
+  const hasAudio = Boolean(analysis.activeDNA);
+
   return (
     <div
       className="app-root"
@@ -92,12 +87,33 @@ export function App() {
     >
       <div ref={canvasHostRef} className="canvas-host" />
 
-      <LandmarkPins
-        items={projectedLandmarks}
-        currentTime={player.currentTime}
-        duration={player.duration}
-        onJump={(sec) => player.play(sec)}
-      />
+      {hasAudio && (
+        <LandmarkPins
+          items={projectedLandmarks}
+          currentTime={player.currentTime}
+          duration={player.duration}
+          onJump={(sec) => player.play(sec)}
+        />
+      )}
+
+      {!hasAudio && !analysis.isAnalyzing && (
+        <label className="glass-card empty-state-card">
+          <Upload size={22} color="#38bdf8" />
+          <div style={{ fontSize: 16, fontWeight: 700 }}>Drop an audio file to craft its map</div>
+          <div style={{ fontSize: 12, color: '#9aa7b8' }}>
+            Supports MP3, WAV, OGG, M4A, AAC, FLAC, WebM (browser-decoded, 100% local)
+          </div>
+          <input
+            type="file"
+            accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.webm"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void analysis.uploadFile(f);
+            }}
+          />
+        </label>
+      )}
 
       {analysis.isAnalyzing && (
         <div className="loading-banner">Analyzing audio across L1 / L2 / L3...</div>
@@ -120,19 +136,18 @@ export function App() {
 
       <Sidebar
         open={showSidebar}
-        selectedDemoId={analysis.selectedDemoId}
         level={analysis.level}
         activeDNA={analysis.activeDNA}
         currentWorld={analysis.currentWorld}
         l3Config={analysis.l3Config}
+        hasAudio={hasAudio}
         onToggleOpen={setShowSidebar}
-        onSelectDemo={(id) => void analysis.loadDemo(id)}
         onUploadFile={(file) => void analysis.uploadFile(file)}
         onL3ConfigChange={analysis.setL3Config}
         onRefreshL3={() => void analysis.refreshL3(player.activeBufferRef.current)}
       />
 
-      {showCompare && (
+      {showCompare && hasAudio && (
         <CompareDrawer
           trackTitle={analysis.trackTitle}
           activeLevel={analysis.level}
@@ -142,15 +157,17 @@ export function App() {
         />
       )}
 
-      <PlayerBar
-        trackTitle={analysis.trackTitle}
-        isPlaying={player.isPlaying}
-        currentTime={player.currentTime}
-        duration={player.duration}
-        viewMode={viewMode}
-        onTogglePlay={player.togglePlay}
-        onSeek={player.seek}
-      />
+      {hasAudio && (
+        <PlayerBar
+          trackTitle={analysis.trackTitle}
+          isPlaying={player.isPlaying}
+          currentTime={player.currentTime}
+          duration={player.duration}
+          viewMode={viewMode}
+          onTogglePlay={player.togglePlay}
+          onSeek={player.seek}
+        />
+      )}
     </div>
   );
 }
