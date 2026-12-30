@@ -424,19 +424,21 @@ export class SoundcraftEngine {
     // 4. Instanced Props
     this.buildInstancedProps(world, yScale);
 
-    // 4b. Signature Hero Centerpiece (Volcano, Crystal Spire, Sunken Arch, Alpine Sanctuary)
+    // 4b. Optional Hero Centerpiece (only spawned when the terrain/song earns it)
     const accentCol = new THREE.Color(p.accent);
-    const heroY =
-      world.hero.kind === 'sunken_arch'
-        ? 0.0
-        : Math.max(0.08, (world.hero.height - world.seaLevel) * yScale);
-    this.heroVisual = createHeroStructure(world.hero.kind, accentCol, this.quality === 'high');
-    this.heroVisual.group.position.set(
-      world.hero.x * WORLD_SIZE,
-      heroY,
-      world.hero.z * WORLD_SIZE
-    );
-    this.worldGroup.add(this.heroVisual.group);
+    if (world.hero) {
+      const heroY =
+        world.hero.kind === 'sunken_arch'
+          ? 0.0
+          : Math.max(0.08, (world.hero.height - world.seaLevel) * yScale);
+      this.heroVisual = createHeroStructure(world.hero.kind, accentCol, this.quality === 'high');
+      this.heroVisual.group.position.set(
+        world.hero.x * WORLD_SIZE,
+        heroY,
+        world.hero.z * WORLD_SIZE
+      );
+      this.worldGroup.add(this.heroVisual.group);
+    }
 
     // 5. Distinct Procedural 3D Landmark Models
     const orderedLandmarks = [...world.landmarks].sort((a, b) => a.t - b.t);
@@ -694,7 +696,7 @@ export class SoundcraftEngine {
     if (
       audio.playing &&
       this.currentWorld &&
-      (this.currentWorld.weather === 'storm' || this.currentWorld.hero.kind === 'volcano') &&
+      (this.currentWorld.weather === 'storm' || this.currentWorld.hero?.kind === 'volcano') &&
       audio.beat > 0.72 &&
       sectionIntensity > 0.55 &&
       now - this.lastLightningTime > 1200
@@ -719,17 +721,18 @@ export class SoundcraftEngine {
     this.sunLight.intensity = 1.65 - storminess * 0.38 + this.lightningFlash * 2.4;
 
     // Animate hero centerpiece (volcano lava glow, floating crystal/orb)
-    if (this.heroVisual && this.currentWorld) {
+    if (this.heroVisual && this.currentWorld?.hero) {
+      const heroKind = this.currentWorld.hero.kind;
       if (this.heroVisual.glowLight) {
-        const baseGlow = this.currentWorld.hero.kind === 'volcano' ? 3.8 : 2.8;
+        const baseGlow = heroKind === 'volcano' ? 3.8 : 2.8;
         this.heroVisual.glowLight.intensity = baseGlow + audio.bass * 4.5 + audio.beat * 3.0;
       }
       if (this.heroVisual.core) {
-        if (this.currentWorld.hero.kind === 'crystal_spire') {
+        if (heroKind === 'crystal_spire') {
           this.heroVisual.core.rotation.y += dt * (0.4 + audio.energy * 1.1);
-        } else if (this.currentWorld.hero.kind === 'volcano') {
+        } else if (heroKind === 'volcano') {
           this.heroVisual.core.scale.setScalar(1 + audio.bass * 0.08);
-        } else if (this.currentWorld.hero.kind === 'sunken_arch') {
+        } else if (heroKind === 'sunken_arch') {
           this.heroVisual.core.position.y = 0.55 + Math.sin(this.clockTime * 2.1) * 0.08;
         }
       }

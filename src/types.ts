@@ -209,8 +209,8 @@ export interface WorldMap {
   weather: WeatherType;
   /** Placed landmarks tied to song timestamps */
   landmarks: Landmark[];
-  /** Signature centerpiece formation symbolizing the song's energy & mood */
-  hero: HeroFormation;
+  /** Optional centerpiece formation — only placed when the terrain & song warrant it */
+  hero?: HeroFormation;
   /** Named cartographic regions */
   regions: RegionLabel[];
   /** Instanced prop placements */

@@ -110,7 +110,7 @@ export function Sidebar({
             />
             <StatBox
               label="Centerpiece"
-              value={currentWorld?.hero.name ?? '—'}
+              value={currentWorld?.hero?.name ?? 'Natural'}
               style={{ fontSize: 11.5 }}
             />
           </div>
