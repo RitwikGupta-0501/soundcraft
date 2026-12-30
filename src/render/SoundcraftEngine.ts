@@ -383,6 +383,10 @@ export class SoundcraftEngine {
 
     const lavaRimColor = new THREE.Color('#ff5519');
     const basaltColor = new THREE.Color('#2c2226');
+    const crystalGroundColor = new THREE.Color(p.accent).lerp(new THREE.Color(p.rock), 0.55);
+    const hasCrystalSpire = world.hero?.kind === 'crystal_spire';
+    const chx = world.hero?.x ?? 0;
+    const chz = world.hero?.z ?? 0;
 
     for (let i = 0; i < posAttr.count; i++) {
       const h = renderHeights[i];
@@ -413,6 +417,17 @@ export class SoundcraftEngine {
         this.scratchColor.lerp(basaltColor, Math.min(1, vm * 0.92));
         if (vm > 0.92) {
           this.scratchColor.lerp(lavaRimColor, (vm - 0.92) * 5.0);
+        }
+      }
+
+      // Soft mineral sheen blending crystal_spire naturally into surrounding rock
+      if (hasCrystalSpire) {
+        const vx = (i % res) / (res - 1) - 0.5;
+        const vz = Math.floor(i / res) / (res - 1) - 0.5;
+        const cd = Math.hypot(vx - chx, vz - chz);
+        if (cd < 0.12) {
+          const glowT = Math.pow(1 - cd / 0.12, 1.8) * 0.65;
+          this.scratchColor.lerp(crystalGroundColor, glowT);
         }
       }
 
@@ -827,14 +842,19 @@ export class SoundcraftEngine {
     makeInstanced(
       byKind.crystal,
       new THREE.OctahedronGeometry(0.14, 0),
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhysicalMaterial({
         color: p.accent,
         emissive: p.accent,
-        emissiveIntensity: 0.45,
-        roughness: 0.2,
+        emissiveIntensity: 0.72,
+        transparent: true,
+        opacity: 0.78,
+        roughness: 0.1,
+        metalness: 0.1,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.1,
         flatShading: true,
       }),
-      0.16
+      0.06
     );
   }
 

@@ -62,31 +62,61 @@ export function createHeroStructure(
       group.add(rock);
     }
   } else if (kind === 'crystal_spire') {
-    const crystalMat = new THREE.MeshStandardMaterial({
+    // Translucent faceted outer crystal shell + luminous inner core
+    const outerCrystalMat = new THREE.MeshPhysicalMaterial({
       color: accentColor,
       emissive: accentColor,
-      emissiveIntensity: 0.85,
-      roughness: 0.15,
-      metalness: 0.25,
+      emissiveIntensity: 0.65,
+      transparent: true,
+      opacity: 0.76,
+      roughness: 0.08,
+      metalness: 0.12,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
       flatShading: true,
     });
-    core = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), crystalMat);
-    core.scale.set(0.72, 2.35, 0.72);
-    core.position.y = 1.25;
+    const innerCoreMat = new THREE.MeshBasicMaterial({
+      color: accentColor.clone().lerp(new THREE.Color('#ffffff'), 0.45),
+      transparent: true,
+      opacity: 0.9,
+    });
+    const socketMat = new THREE.MeshStandardMaterial({
+      color: '#3f4754',
+      roughness: 0.92,
+      flatShading: true,
+    });
+
+    // Main spire sunk gently into the stone socket
+    core = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 0), outerCrystalMat);
+    core.scale.set(0.74, 2.45, 0.74);
+    core.position.y = 1.08;
     core.castShadow = castShadow;
     group.add(core);
 
-    glowLight = new THREE.PointLight(accentColor.getHex(), 3.2, 8);
-    glowLight.position.set(0, 1.5, 0);
+    const innerCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), innerCoreMat);
+    innerCore.scale.set(0.68, 2.1, 0.68);
+    innerCore.position.y = 1.08;
+    group.add(innerCore);
+
+    glowLight = new THREE.PointLight(accentColor.getHex(), 5.5, 11);
+    glowLight.position.set(0, 1.35, 0);
     group.add(glowLight);
 
-    // Orbiting shard cluster around base
-    for (let i = 0; i < 5; i++) {
-      const ang = (i / 5) * Math.PI * 2;
-      const shard = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.85, 5), crystalMat);
-      shard.position.set(Math.cos(ang) * 0.65, 0.36, Math.sin(ang) * 0.65);
-      shard.rotation.z = -Math.cos(ang) * 0.3;
-      shard.rotation.x = Math.sin(ang) * 0.3;
+    // Rock collar + emerging tilted shard cluster grounding the spire into the terrain
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2;
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28 + (i % 2) * 0.08, 0), socketMat);
+      rock.position.set(Math.cos(ang) * 0.56, 0.02, Math.sin(ang) * 0.56);
+      rock.scale.set(1.2, 0.65, 1.0);
+      rock.castShadow = castShadow;
+      group.add(rock);
+    }
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + 0.35;
+      const shard = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.88 + (i % 2) * 0.28, 5), outerCrystalMat);
+      shard.position.set(Math.cos(ang) * 0.62, 0.24, Math.sin(ang) * 0.62);
+      shard.rotation.z = -Math.cos(ang) * 0.38;
+      shard.rotation.x = Math.sin(ang) * 0.38;
       shard.castShadow = castShadow;
       group.add(shard);
     }
