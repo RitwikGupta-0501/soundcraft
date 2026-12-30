@@ -1,34 +1,17 @@
-import {
-  Compass,
-  Download,
-  GitCompare,
-  Layers,
-  Map as MapIcon,
-  RotateCcw,
-} from 'lucide-react';
-import { AnalysisLevel, AudioDNA, QualityMode, ViewMode } from '../types';
+import { Compass, Download, Layers, Map as MapIcon, RotateCcw } from 'lucide-react';
+import { QualityMode, ViewMode, WorldMap } from '../types';
 import { SegmentedControl, SegmentedOption } from './ui/SegmentedControl';
 
 interface TopBarProps {
-  activeDNA: AudioDNA | null;
-  level: AnalysisLevel;
+  world: WorldMap | null;
   viewMode: ViewMode;
   quality: QualityMode;
   fps: number;
-  showCompare: boolean;
-  onLevelChange: (level: AnalysisLevel) => void;
   onViewModeChange: (mode: ViewMode) => void;
-  onToggleCompare: () => void;
   onToggleQuality: () => void;
   onResetCamera: () => void;
   onExportPoster: () => void;
 }
-
-const LEVEL_OPTIONS: Array<SegmentedOption<AnalysisLevel>> = [
-  { value: 1, label: 'L1 DSP', title: 'Level 1: Pure DSP (Web Worker FFT)' },
-  { value: 2, label: 'L2 MIR', title: 'Level 2: Extended MIR Heuristics' },
-  { value: 3, label: 'L3 Lore', title: 'Level 3: Lyrics + Optional LLM' },
-];
 
 const VIEW_OPTIONS: Array<SegmentedOption<ViewMode>> = [
   {
@@ -50,15 +33,11 @@ const VIEW_OPTIONS: Array<SegmentedOption<ViewMode>> = [
 ];
 
 export function TopBar({
-  activeDNA,
-  level,
+  world,
   viewMode,
   quality,
   fps,
-  showCompare,
-  onLevelChange,
   onViewModeChange,
-  onToggleCompare,
   onToggleQuality,
   onResetCamera,
   onExportPoster,
@@ -70,34 +49,19 @@ export function TopBar({
           <Compass size={15} color="#38bdf8" />
           <span className="brand-name">Soundcraft</span>
         </div>
-        <h1 className="world-title">{activeDNA?.worldTitle ?? 'No Track Loaded'}</h1>
+        <h1 className="world-title">{world?.worldTitle ?? 'No Track Loaded'}</h1>
         <div className="world-subtitle">
-          {activeDNA?.worldSubtitle ?? 'Drop an audio file to craft its map'}
+          {world?.worldSubtitle ?? 'Drop an audio file to craft its world'}
         </div>
       </div>
 
       <div className="top-controls">
-        <SegmentedControl
-          ariaLabel="Analysis Level"
-          options={LEVEL_OPTIONS}
-          value={level}
-          onChange={onLevelChange}
-        />
-
         <SegmentedControl
           ariaLabel="View Mode"
           options={VIEW_OPTIONS}
           value={viewMode}
           onChange={onViewModeChange}
         />
-
-        <button
-          type="button"
-          className={`icon-btn ${showCompare ? 'active' : ''}`}
-          onClick={onToggleCompare}
-        >
-          <GitCompare size={13} /> Compare
-        </button>
 
         <button
           type="button"

@@ -1,7 +1,6 @@
-import { AnalysisLevel, AudioDNA, L2Backend, L3Config, WorldBlueprint } from '../types';
+import { AudioDNA, MirBackend } from '../types';
 import { DSPResult, runDSPAnalysis } from './dspCore';
 import type { EssentiaFeatures } from './essentiaWorker';
-import { generateGeminiBlueprint } from './geminiBlueprint';
 
 let dspWorkerInstance: Worker | null = null;
 let dspWorkerSeq = 0;
@@ -56,7 +55,9 @@ function downsampleMono(
   };
 }
 
-async function computeDSP(buffer: AudioBuffer): Promise<{ dsp: DSPResult; samples: Float32Array; sampleRate: number }> {
+async function computeDSP(
+  buffer: AudioBuffer
+): Promise<{ dsp: DSPResult; samples: Float32Array; sampleRate: number }> {
   const { samples, sampleRate } = downsampleMono(buffer);
   const worker = getDSPWorker();
   if (!worker) {
@@ -71,11 +72,7 @@ async function computeDSP(buffer: AudioBuffer): Promise<{ dsp: DSPResult; sample
     const onMessage = (event: MessageEvent<{ id: number; result?: DSPResult; error?: string }>) => {
       if (event.data.id !== id) return;
       worker.removeEventListener('message', onMessage);
-      if (event.data.result) {
-        resolve(event.data.result);
-      } else {
-        resolve(runDSPAnalysis({ samples, sampleRate, duration: buffer.duration }));
-      }
+      resolve(event.data.result ?? runDSPAnalysis({ samples, sampleRate, duration: buffer.duration }));
     };
     worker.addEventListener('message', onMessage);
     worker.postMessage({ id, payload: { samples, sampleRate, duration: buffer.duration } });
@@ -87,7 +84,6 @@ async function computeEssentia(samples: Float32Array, sampleRate: number): Promi
   const worker = getEssentiaWorker();
   if (!worker) return { fallback: true };
 
-  // Essentia RhythmExtractor2013 & KeyExtractor work best on <= 30s chunk
   const cap = Math.min(samples.length, Math.floor(sampleRate * 30));
   const slice = samples.length > cap ? samples.slice(0, cap) : samples;
 
@@ -124,267 +120,53 @@ function inferTags(dsp: DSPResult, bpm: number, mode: 'major' | 'minor', danceab
   else tags.push('Downtempo');
 
   if (dsp.bass > 0.62 && dsp.grit > 0.42) tags.push('Bass-Heavy');
-  if (dsp.brightness > 0.55) tags.push('Bright-Timbre');
+  if (dsp.brightness > 0.58) tags.push('Bright-Timbre');
   if (dsp.brightness < 0.36) tags.push('Warm-LoFi');
-  if (dsp.harmonicRatio > 0.62) tags.push('Harmonic');
   if (dsp.grit > 0.52) tags.push('Percussive');
   if (danceability > 0.58) tags.push('Danceable');
   tags.push(mode === 'major' ? 'Major-Tone' : 'Minor-Tone');
   return tags.slice(0, 5);
 }
 
-interface SemanticLore {
-  worldTitle: string;
-  worldSubtitle: string;
-  regionNames: string[];
-  landmarkNames: string[];
-  extractedThemes: string[];
-  usedGemini: boolean;
-  blueprint?: WorldBlueprint;
-  geminiError?: string;
-}
-
-const THEME_LEXICON: Array<{
-  words: string[];
-  theme: string;
-  titles: string[];
-  regions: string[];
-  landmarks: string[];
-}> = [
-  {
-    words: ['harbor', 'pier', 'tide', 'sea', 'ocean', 'wave', 'shore', 'coast', 'lantern', 'salt', 'fog'],
-    theme: 'Maritime',
-    titles: ['Isle of Lanterns', 'The Driftwood Archipelago', 'Tidehaven Atoll'],
-    regions: ['Saltwind Reach', 'Lantern Bay', 'Fogbank Shoals'],
-    landmarks: ['Harbor Bell', 'Driftwood Pier', 'Amber Beacon', 'Tidewatch Point', 'Mist Cove', 'Quiet Quay'],
-  },
-  {
-    words: ['neon', 'chrome', 'highway', 'skyline', 'electric', 'violet', 'midnight', 'tower', 'glass', 'rain', 'city'],
-    theme: 'Cyber-Nocturne',
-    titles: ['Neon Meridian', 'The Violet Skyline', 'Mirage Causeway'],
-    regions: ['Chrome District', 'Rain-Slick Quay', 'Signal Spire'],
-    landmarks: ['Relay Citadel', 'Prism Overpass', 'Midnight Beacon', 'Glass Obelisk', 'Pulse Tower', 'Echo Terminal'],
-  },
-  {
-    words: ['thunder', 'storm', 'lightning', 'ash', 'ember', 'volcanic', 'basalt', 'stone', 'iron', 'fire', 'dark'],
-    theme: 'Volcanic Storm',
-    titles: ['Obsidian Caldera', 'The Ashen Throne', 'Squallbreaker Isle'],
-    regions: ['Basalt Reach', 'Ember Hollow', 'Iron Tempest'],
-    landmarks: ['Thunderforge', 'Ashfall Crag', 'Lightning Spire', 'Cinder Monolith', 'Basalt Gate', 'Storm Crest'],
-  },
-  {
-    words: ['gold', 'sun', 'snow', 'pine', 'valley', 'river', 'summit', 'crystal', 'frost', 'morning', 'ridge', 'sky'],
-    theme: 'Alpine Dawn',
-    titles: ['Sunbreak Massif', 'The Silver Valley', 'Frostglow Highlands'],
-    regions: ['Pinecrest Terrace', 'Crystal Basin', 'Sunlit Pass'],
-    landmarks: ['Dawnspire', 'Silver Rapids', 'Frostglass Peak', 'Amber Meadow', 'Whispering Pines', 'Skyward Cairn'],
-  },
-];
-
-function extractLocalLore(title: string, lyrics: string, dsp: DSPResult): SemanticLore {
-  const lower = `${title} ${lyrics}`.toLowerCase();
-  const scored = THEME_LEXICON.map((entry) => ({
-    entry,
-    hits: entry.words.reduce((acc, w) => acc + (lower.includes(w) ? 1 : 0), 0),
-  })).sort((a, b) => b.hits - a.hits);
-
-  const top =
-    scored[0].hits > 0
-      ? scored[0].entry
-      : dsp.valence > 0.52
-      ? THEME_LEXICON[3]
-      : THEME_LEXICON[0];
-  const themes = scored.filter((s) => s.hits > 0).map((s) => s.entry.theme);
-  if (themes.length === 0) themes.push(top.theme);
-
-  const pick = (arr: string[], offset: number) => arr[(dsp.seed + offset) % arr.length];
-  const worldTitle = lyrics.trim() ? pick(top.titles, 0) : `${title.trim()} Isle`;
-
-  return {
-    worldTitle,
-    worldSubtitle: `Themes: ${themes.join(' · ')} — shaped by lyrics & ${dsp.key} acoustics`,
-    regionNames: top.regions,
-    landmarkNames: top.landmarks,
-    extractedThemes: themes,
-    usedGemini: false,
-  };
-}
-
-export async function analyzeAudio(
+/**
+ * Unified song analyzer: runs pure DSP Worker (FFT + timeline graph) and
+ * Essentia.js WASM MIR in parallel, returning balanced AudioDNA for Stage 1.
+ */
+export async function analyzeSong(
   buffer: AudioBuffer,
   trackTitle: string,
-  level: AnalysisLevel,
-  l3Config: L3Config
+  artist: string
 ): Promise<AudioDNA> {
   const t0 = performance.now();
   const { dsp, samples, sampleRate } = await computeDSP(buffer);
-
-  // Level 1: Pure DSP Signal Engine
-  if (level === 1) {
-    const mood = classifyMood(dsp.valence, dsp.arousal);
-    return {
-      level: 1,
-      engineName: 'L1 · Pure DSP (Web Worker FFT)',
-      trackTitle,
-      duration: buffer.duration,
-      seed: dsp.seed,
-      bpm: dsp.bpm,
-      energy: dsp.energy,
-      valence: dsp.valence,
-      arousal: dsp.arousal,
-      brightness: dsp.brightness,
-      grit: dsp.grit,
-      danceability: dsp.danceability,
-      bass: dsp.bass,
-      mid: dsp.mid,
-      treble: dsp.treble,
-      key: dsp.key,
-      mode: dsp.mode,
-      tags: inferTags(dsp, dsp.bpm, dsp.mode, dsp.danceability).slice(0, 3),
-      mood,
-      worldTitle: `${trackTitle} Sector`,
-      worldSubtitle: `Raw FFT profile · ${dsp.bpm} BPM · ${dsp.key}`,
-      regionNames: ['Low-Freq Basin', 'Midrange Slope', 'High-Freq Ridge'],
-      landmarkNames: dsp.peaks.map((p, i) => `Peak ${i + 1} (${Math.round(p.time)}s)`),
-      timeline: dsp.timeline,
-      peaks: dsp.peaks,
-      insights: [
-        `FFT spectral centroid brightness: ${(dsp.brightness * 100).toFixed(0)}%`,
-        `Krumhansl-Schmuckler key match: ${dsp.key}`,
-        `Zero WASM/ML models, zero network calls — pure waveform math.`,
-      ],
-      analysisMs: Math.round(performance.now() - t0),
-    };
-  }
-
-  // Level 2: Essentia.js WASM MIR (with safe heuristic fallback)
   const ess = await computeEssentia(samples, sampleRate);
-  const l2Backend: L2Backend = ess.fallback ? 'heuristics-fallback' : 'essentia-wasm';
+  const mirBackend: MirBackend = ess.fallback ? 'dsp-fallback' : 'essentia-wasm';
 
   const bpm = ess.bpm ?? dsp.bpm;
   const key = ess.key ?? dsp.key;
   const mode = ess.mode ?? dsp.mode;
   const danceability = ess.danceability ?? dsp.danceability;
-  const dynamicComplexity = ess.dynamicComplexity ?? dsp.dynamicRange;
 
-  const refinedValence = Math.min(
+  // Symmetrical mode adjustment around pure dsp.valence (no upward bias!)
+  const valence = Math.min(
     1,
-    Math.max(0, dsp.valence * 0.72 + dsp.harmonicRatio * 0.18 + (mode === 'major' ? 0.1 : -0.05))
+    Math.max(0, dsp.valence + (mode === 'major' ? 0.06 : -0.06))
   );
-  const refinedArousal = Math.min(
+  const arousal = Math.min(
     1,
-    Math.max(0, dsp.arousal * 0.76 + dynamicComplexity * 0.14 + dsp.spectralRolloff * 0.1)
+    Math.max(0, dsp.arousal * 0.88 + ((bpm - 70) / 110) * 0.12)
   );
-  const refinedMood = classifyMood(refinedValence, refinedArousal);
-  const tags = inferTags(dsp, bpm, mode, danceability);
-  if (dynamicComplexity > 0.6) tags.push('Cinematic');
-  if (dsp.spectralRolloff > 0.55) tags.push('Airy-Mix');
-
-  const mirRegionNames =
-    refinedArousal > 0.6
-      ? refinedValence < 0.5
-        ? ['Iron Shelf', 'Tempest Caldera', 'Surge Ridge']
-        : ['Radiant Coast', 'Solar Highlands', 'Crestwind Plateau']
-      : refinedValence < 0.5
-      ? ['Veiled Lagoon', 'Hollow Marsh', 'Dusk Terrace']
-      : ['Amber Shallows', 'Meadow Reach', 'Sunlit Terrace'];
-
-  const mirLandmarks = [
-    'Cadence Spire',
-    'Harmonic Arch',
-    'Resonance Keep',
-    'Timberline Beacon',
-    'Echo Observatory',
-    'Overtone Cairn',
-  ];
-
-  if (level === 2) {
-    return {
-      level: 2,
-      engineName:
-        l2Backend === 'essentia-wasm'
-          ? 'L2 · Essentia.js WASM MIR'
-          : 'L2 · Extended MIR (Fallback)',
-      l2Backend,
-      trackTitle,
-      duration: buffer.duration,
-      seed: dsp.seed,
-      bpm,
-      energy: dsp.energy,
-      valence: refinedValence,
-      arousal: refinedArousal,
-      brightness: dsp.brightness,
-      grit: dsp.grit,
-      danceability,
-      bass: dsp.bass,
-      mid: dsp.mid,
-      treble: dsp.treble,
-      key,
-      mode,
-      tags: Array.from(new Set(tags)).slice(0, 5),
-      mood: refinedMood,
-      worldTitle: `${refinedMood.split(' ')[0]} ${trackTitle}`,
-      worldSubtitle: `${l2Backend === 'essentia-wasm' ? 'Essentia WASM' : 'MIR fallback'} · ${bpm} BPM · ${key}`,
-      regionNames: mirRegionNames,
-      landmarkNames: dsp.peaks.map((_, i) => mirLandmarks[i % mirLandmarks.length]),
-      timeline: dsp.timeline,
-      peaks: dsp.peaks,
-      insights: [
-        l2Backend === 'essentia-wasm'
-          ? `Essentia WASM: ${bpm} BPM${ess.bpmConfidence ? ` (${Math.round(ess.bpmConfidence * 100)}% conf)` : ''}, ${key}`
-          : `Essentia WASM unavailable — used extended DSP heuristics fallback.`,
-        `Dynamic complexity: ${(dynamicComplexity * 100).toFixed(0)}% · Danceability: ${(danceability * 100).toFixed(0)}%`,
-        `Harmonic separation ratio: ${(dsp.harmonicRatio * 100).toFixed(0)}%`,
-      ],
-      analysisMs: Math.round(performance.now() - t0),
-    };
-  }
-
-  // Level 3: Gemini WorldBlueprint (when API key set) with local fallback
-  let lore: SemanticLore;
-  if (l3Config.geminiApiKey.trim()) {
-    const g = await generateGeminiBlueprint({
-      apiKey: l3Config.geminiApiKey,
-      model: l3Config.geminiModel,
-      title: l3Config.track || trackTitle,
-      artist: l3Config.artist,
-      durationSec: buffer.duration,
-      bpm,
-      key,
-      energy: dsp.energy,
-      valence: refinedValence,
-      arousal: refinedArousal,
-      brightness: dsp.brightness,
-      grit: dsp.grit,
-      danceability,
-      lyrics: l3Config.lyrics,
-    });
-    if (g.result) {
-      lore = {
-        ...g.result,
-        usedGemini: true,
-      };
-    } else {
-      const local = extractLocalLore(trackTitle, l3Config.lyrics, { ...dsp, bpm, key, mode });
-      lore = { ...local, geminiError: g.error };
-    }
-  } else {
-    lore = extractLocalLore(trackTitle, l3Config.lyrics, { ...dsp, bpm, key, mode });
-  }
 
   return {
-    level: 3,
-    engineName: lore.usedGemini
-      ? `L3 · Gemini (${l3Config.geminiModel || 'gemini-2.5-flash'})`
-      : 'L3 · LRCLIB / Lyrics Lore',
-    l2Backend,
     trackTitle,
+    artist,
     duration: buffer.duration,
     seed: dsp.seed,
+    mirBackend,
     bpm,
     energy: dsp.energy,
-    valence: refinedValence,
-    arousal: refinedArousal,
+    valence,
+    arousal,
     brightness: dsp.brightness,
     grit: dsp.grit,
     danceability,
@@ -393,25 +175,10 @@ export async function analyzeAudio(
     treble: dsp.treble,
     key,
     mode,
-    tags: Array.from(new Set([...lore.extractedThemes, ...tags])).slice(0, 5),
-    mood: refinedMood,
-    worldTitle: lore.worldTitle,
-    worldSubtitle: lore.worldSubtitle,
-    regionNames: lore.regionNames,
-    landmarkNames: lore.landmarkNames,
-    syncedLyrics: l3Config.syncedLyrics.length > 0 ? l3Config.syncedLyrics : undefined,
-    blueprint: lore.blueprint,
+    tags: inferTags(dsp, bpm, mode, danceability),
+    mood: classifyMood(valence, arousal),
     timeline: dsp.timeline,
     peaks: dsp.peaks,
-    insights: [
-      lore.usedGemini
-        ? `Directed by Gemini (${l3Config.geminiModel || 'gemini-2.5-flash'}) — custom palette, centerpiece & terrain knobs.`
-        : lore.geminiError
-        ? `Gemini failed (${lore.geminiError}) — used local fallback.`
-        : `Add a Gemini API key for custom WorldBlueprint art direction.`,
-      `Detected themes: ${lore.extractedThemes.join(', ')}`,
-      `Combines L2 (${l2Backend === 'essentia-wasm' ? 'Essentia WASM' : 'MIR'}) acoustics with lyric lore.`,
-    ],
     analysisMs: Math.round(performance.now() - t0),
   };
 }

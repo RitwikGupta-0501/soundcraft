@@ -1,36 +1,28 @@
-import { ColorPalette, HeroFormationKind, WeatherType, WorldBlueprint } from '../types';
+import {
+  AudioDNA,
+  ColorPalette,
+  HeroFormationKind,
+  LandmarkDirective,
+  LandmarkKind,
+  TerrainField,
+  WeatherType,
+  WorldBlueprint,
+} from '../types';
 
 export interface GeminiBlueprintInput {
   apiKey: string;
   model: string;
-  title: string;
-  artist: string;
-  durationSec: number;
-  bpm: number;
-  key: string;
-  energy: number;
-  valence: number;
-  arousal: number;
-  brightness: number;
-  grit: number;
-  danceability: number;
+  dna: AudioDNA;
+  terrain: TerrainField;
   lyrics: string;
 }
 
-export interface GeminiBlueprintResult {
-  worldTitle: string;
-  worldSubtitle: string;
-  regionNames: string[];
-  landmarkNames: string[];
-  extractedThemes: string[];
-  blueprint: WorldBlueprint;
-}
-
-const VALID_HEROES: ReadonlySet<HeroFormationKind> = new Set([
+const VALID_HEROES: ReadonlySet<HeroFormationKind | 'none'> = new Set([
   'volcano',
   'crystal_spire',
   'sunken_arch',
   'alpine_sanctuary',
+  'none',
 ]);
 
 const VALID_WEATHERS: ReadonlySet<WeatherType> = new Set([
@@ -40,6 +32,16 @@ const VALID_WEATHERS: ReadonlySet<WeatherType> = new Set([
   'snow',
   'storm',
   'embers',
+]);
+
+const VALID_LANDMARK_KINDS: ReadonlySet<LandmarkKind> = new Set([
+  'harbor',
+  'lighthouse',
+  'ruins',
+  'tower',
+  'summit',
+  'observatory',
+  'campfire',
 ]);
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
@@ -78,10 +80,12 @@ function sanitizePalette(raw: unknown): Partial<ColorPalette> | undefined {
 
 export async function generateGeminiBlueprint(
   input: GeminiBlueprintInput
-): Promise<{ result?: GeminiBlueprintResult; error?: string }> {
+): Promise<{ blueprint?: WorldBlueprint; error?: string }> {
   const apiKey = input.apiKey.trim();
   if (!apiKey) return { error: 'No Gemini API key provided.' };
 
+  const { dna, terrain } = input;
+  const { summary, features } = terrain;
   const model = input.model.trim() || 'gemini-2.5-flash';
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model
@@ -89,44 +93,43 @@ export async function generateGeminiBlueprint(
 
   const prompt = `You are the creative worldbuilder and art director for Soundcraft — a living 3D miniature world sculpted from a single song.
 
-Imagine the listener dropping into an overhead diorama: an island or small continent rising from an animated ocean with shoreline foam, a winding river, scattered trees/rocks/crystals, a single centerpiece structure, dynamic weather, and a dashed journey trail linking six moments of the song from intro to outro.
+The physical terrain ALREADY EXISTS (generated directly from the song's audio acoustics and waveform graph). Your job is to DRESS this existing landscape with biomes, colors, weather, naming, landmarks, and an optional centerpiece structure so the world feels unmistakably alive and true to the song's heart.
 
-Your job is to translate this song's soul — its genre, production texture, emotional arc, and lyrical world — into a cohesive, memorable place someone would genuinely want to explore. Think like a cinematographer and fantasy cartographer: surprise the listener with specific, atmospheric color stories (e.g., windswept autumn heather under slate skies, ochre desert canyon at golden hour, bioluminescent jade lagoon in warm rain, misty indigo fjord, sun-bleached Mediterranean cliffside, electric midnight harbor — whatever truly fits this song).
+Think like a cinematographer and fantasy cartographer: surprise the listener with cohesive, atmospheric color stories (e.g., windswept autumn heather under slate skies, ochre desert canyon at golden hour, bioluminescent jade lagoon in warm rain, misty indigo fjord, sun-bleached cliffside coast, electric midnight harbor — whatever genuinely embodies this song).
+
+THE EXISTING TERRAIN (already shaped by the song)
+- Land coverage: ${Math.round(summary.landRatio * 100)}% of the map
+- Highest peak: ${summary.maxHeight.toFixed(2)} (0-1 scale) | Ruggedness: ${summary.ruggedness.toFixed(2)}
+- River present: ${summary.hasRiver ? 'yes' : 'no'} | Music projection: ${summary.graphProjection}
+- Available peaks (featureIndex 0..${Math.max(0, features.peaks.length - 1)}): ${features.peaks.length}
+- Available valleys (featureIndex 0..${Math.max(0, features.valleys.length - 1)}): ${features.valleys.length}
+- Available coastal coves (featureIndex 0..${Math.max(0, features.coasts.length - 1)}): ${features.coasts.length}
 
 SONG
-Title: "${input.title}"${input.artist ? `\nArtist: ${input.artist}` : ''}
-Length: ${Math.round(input.durationSec)}s
-
-AUDIO PROFILE (use as texture and intuition, not rigid rules)
-- Tempo: ${input.bpm} BPM | Key: ${input.key}
-- Energy: ${input.energy.toFixed(2)} (0 = sparse/hushed, 1 = dense/explosive)
-- Mood / Valence: ${input.valence.toFixed(2)} (0 = shadowed/melancholic, 1 = warm/radiant)
-- Intensity / Arousal: ${input.arousal.toFixed(2)} (0 = drifting/still, 1 = urgent/kinetic)
-- Timbre Brightness: ${input.brightness.toFixed(2)} (0 = velvety/dark, 1 = crisp/sparkling)
-- Grit / Texture: ${input.grit.toFixed(2)} (0 = smooth/acoustic, 1 = raw/distorted/percussive)
-- Groove / Danceability: ${input.danceability.toFixed(2)}
+Title: "${dna.trackTitle}"${dna.artist ? `\nArtist: ${dna.artist}` : ''}
+Duration: ${Math.round(dna.duration)}s
+Tempo: ${dna.bpm} BPM | Key: ${dna.key}
+Energy: ${dna.energy.toFixed(2)} | Valence: ${dna.valence.toFixed(2)} | Arousal: ${dna.arousal.toFixed(2)}
+Brightness: ${dna.brightness.toFixed(2)} | Grit: ${dna.grit.toFixed(2)} | Groove: ${dna.danceability.toFixed(2)}
 
 LYRICS
-${input.lyrics.trim() ? input.lyrics.slice(0, 2000) : '(No lyrics available — dream up the world from the title, artist vibe, and sound alone.)'}
+${input.lyrics.trim() ? input.lyrics.slice(0, 2200) : '(No lyrics available — dream up the world from the title, artist vibe, and sound alone.)'}
 
-CENTERPIECE OPTIONS (pick the silhouette that best embodies the song's heart)
-- "volcano": dramatic carved caldera with glowing molten core & jagged obsidian spines
-- "crystal_spire": tall rotating translucent monolith ringed by shards
-- "sunken_arch": weathered stone sea-arch framing a hovering glowing orb over shallow water
-- "alpine_sanctuary": serene hilltop pavilion perched on a flattened terrace
+CENTERPIECE OPTIONS ("none" is completely valid for natural, understated worlds!)
+- "none", "volcano", "crystal_spire", "sunken_arch", "alpine_sanctuary"
 
-WEATHER OPTIONS (sets the living sky & particle mood)
+WEATHER OPTIONS
 - "clear", "mist", "rain", "snow", "storm", "embers"
 
-COLOR GUIDANCE
-Choose harmonious 6-digit hex colors with clear visual separation between deep ocean, shallow coastal water, shoreline sand, meadows, forests, highlands, exposed rock, highest peaks, and the glowing accent used for beacons and landmarks. Make the sky and fog complement the mood so the island pops crisply.
+LANDMARK KINDS (choose 1 to 6 total — pick ONLY the real features that deserve a landmark!)
+- "harbor", "lighthouse", "ruins", "tower", "summit", "observatory", "campfire"
 
 Respond ONLY with a single valid JSON object:
 {
   "worldTitle": "2-4 evocative, original words",
   "worldSubtitle": "One vivid sentence capturing what it feels like to stand here",
   "themes": ["Theme 1", "Theme 2"],
-  "hero": "volcano" | "crystal_spire" | "sunken_arch" | "alpine_sanctuary",
+  "hero": "none" | "volcano" | "crystal_spire" | "sunken_arch" | "alpine_sanctuary",
   "weather": "clear" | "mist" | "rain" | "snow" | "storm" | "embers",
   "palette": {
     "sky": "#rrggbb",
@@ -142,14 +145,14 @@ Respond ONLY with a single valid JSON object:
     "volcanic": "#rrggbb",
     "accent": "#rrggbb"
   },
-  "terrain": {
-    "seaLevel": 0.24 to 0.44,
-    "jaggedness": 0.15 to 0.9,
-    "forestDensity": 0.15 to 0.9,
-    "elevationScale": 0.8 to 2.0
+  "overlay": {
+    "forestDensity": 0.1 to 0.95,
+    "volcanicPeaks": true | false
   },
   "regionNames": ["Coastal region", "Heartland region", "Summit region"],
-  "landmarkNames": ["Intro moment", "Early shift", "Rising point", "Heart/chorus", "Bridge/turn", "Outro vista"]
+  "landmarks": [
+    { "featureType": "peak" | "valley" | "coast", "featureIndex": 0, "kind": "lighthouse", "name": "Evocative Name" }
+  ]
 }`;
 
   try {
@@ -171,54 +174,63 @@ Respond ONLY with a single valid JSON object:
     }
 
     const data = await res.json();
-    const rawText: string =
-      data?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+    const rawText: string = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
     const jsonMatch = rawText.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {
       return { error: 'Gemini response did not contain valid JSON.' };
     }
 
     const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
-    const heroRaw = String(parsed.hero ?? '');
-    const weatherRaw = String(parsed.weather ?? '');
-    const rawTerrain = (parsed.terrain ?? {}) as Record<string, unknown>;
+    const heroRaw = String(parsed.hero ?? 'none');
+    const weatherRaw = String(parsed.weather ?? 'clear');
+    const rawOverlay = (parsed.overlay ?? {}) as Record<string, unknown>;
+
+    const landmarks: LandmarkDirective[] = [];
+    if (Array.isArray(parsed.landmarks)) {
+      for (const item of parsed.landmarks.slice(0, 6)) {
+        if (!item || typeof item !== 'object') continue;
+        const obj = item as Record<string, unknown>;
+        const ft = obj.featureType;
+        const kind = String(obj.kind ?? '');
+        const idx = typeof obj.featureIndex === 'number' ? Math.max(0, Math.floor(obj.featureIndex)) : 0;
+        const name = String(obj.name ?? '').trim();
+        if (
+          (ft === 'peak' || ft === 'valley' || ft === 'coast') &&
+          VALID_LANDMARK_KINDS.has(kind as LandmarkKind) &&
+          name
+        ) {
+          landmarks.push({
+            featureType: ft,
+            featureIndex: idx,
+            kind: kind as LandmarkKind,
+            name,
+          });
+        }
+      }
+    }
 
     const blueprint: WorldBlueprint = {
-      hero: VALID_HEROES.has(heroRaw as HeroFormationKind)
-        ? (heroRaw as HeroFormationKind)
-        : undefined,
+      worldTitle: String(parsed.worldTitle || `${dna.trackTitle} Isle`),
+      worldSubtitle: String(parsed.worldSubtitle || 'Art-directed by Gemini'),
+      themes: Array.isArray(parsed.themes) ? parsed.themes.map(String).slice(0, 3) : ['Custom World'],
+      hero: VALID_HEROES.has(heroRaw as HeroFormationKind | 'none')
+        ? (heroRaw as HeroFormationKind | 'none')
+        : 'none',
       weather: VALID_WEATHERS.has(weatherRaw as WeatherType)
         ? (weatherRaw as WeatherType)
-        : undefined,
+        : 'clear',
       palette: sanitizePalette(parsed.palette),
-      terrain: {
-        seaLevel: clamp(rawTerrain.seaLevel, 0.22, 0.46),
-        jaggedness: clamp(rawTerrain.jaggedness, 0.1, 0.95),
-        forestDensity: clamp(rawTerrain.forestDensity, 0.1, 0.95),
-        elevationScale: clamp(rawTerrain.elevationScale, 0.7, 2.2),
+      overlay: {
+        forestDensity: clamp(rawOverlay.forestDensity, 0.1, 0.95),
+        volcanicPeaks: typeof rawOverlay.volcanicPeaks === 'boolean' ? rawOverlay.volcanicPeaks : undefined,
       },
+      regionNames: Array.isArray(parsed.regionNames)
+        ? parsed.regionNames.map(String).slice(0, 3)
+        : ['Coastal Reach', 'Central Highlands', 'Summit Ridge'],
+      landmarks,
     };
 
-    const regionNames = Array.isArray(parsed.regionNames)
-      ? parsed.regionNames.map(String).slice(0, 3)
-      : ['Coastal Reach', 'Central Highlands', 'Summit Ridge'];
-    const landmarkNames = Array.isArray(parsed.landmarkNames)
-      ? parsed.landmarkNames.map(String).slice(0, 6)
-      : [];
-    const extractedThemes = Array.isArray(parsed.themes)
-      ? parsed.themes.map(String).slice(0, 3)
-      : ['Gemini World'];
-
-    return {
-      result: {
-        worldTitle: String(parsed.worldTitle || `${input.title} Realm`),
-        worldSubtitle: String(parsed.worldSubtitle || 'Art-directed by Gemini'),
-        regionNames,
-        landmarkNames,
-        extractedThemes,
-        blueprint,
-      },
-    };
+    return { blueprint };
   } catch (err) {
     return {
       error: err instanceof Error ? err.message : 'Failed to reach Gemini API.',

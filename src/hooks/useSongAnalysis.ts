@@ -1,14 +1,17 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { generateGeminiBlueprint } from '../audio/geminiBlueprint';
 import { fetchLyricsFromLRCLIB, parseArtistTitle } from '../audio/lyrics';
-import { analyzeAudio } from '../audio/providers';
-import { AnalysisLevel, AudioDNA, L3Config, LyricsLookupStatus, WorldMap } from '../types';
-import { generateWorld } from '../world/generator';
-
-interface UseSongAnalysisOptions {
-  onWorldReady: (world: WorldMap) => void;
-  onBufferReady: (buffer: AudioBuffer) => void;
-  decodeAudioFile: (file: File) => Promise<AudioBuffer>;
-}
+import { analyzeSong } from '../audio/providers';
+import {
+  AudioDNA,
+  GeminiConfig,
+  GeminiStatus,
+  LyricsLookupStatus,
+  SyncedLyricLine,
+  TerrainField,
+  WorldMap,
+} from '../types';
+import { applyOverlay, generateTerrain } from '../world/generator';
 
 const GEMINI_KEY_STORAGE = 'soundcraft.geminiKey';
 const GEMINI_MODEL_STORAGE = 'soundcraft.geminiModel';
@@ -21,132 +24,131 @@ function loadStored(key: string, fallback: string): string {
   }
 }
 
+interface UseSongAnalysisOptions {
+  onWorldReady: (world: WorldMap) => void;
+  onBufferReady: (buffer: AudioBuffer) => void;
+  decodeAudioFile: (file: File) => Promise<AudioBuffer>;
+}
+
 export function useSongAnalysis({
   onWorldReady,
   onBufferReady,
   decodeAudioFile,
 }: UseSongAnalysisOptions) {
-  const [trackTitle, setTrackTitle] = useState<string>('');
-  const [level, setLevel] = useState<AnalysisLevel>(1);
+  const terrainRef = useRef<TerrainField | null>(null);
+  const dnaRef = useRef<AudioDNA | null>(null);
+
+  const [trackTitle, setTrackTitle] = useState('');
+  const [artist, setArtist] = useState('');
+  const [lyrics, setLyrics] = useState('');
+  const [syncedLyrics, setSyncedLyrics] = useState<SyncedLyricLine[]>([]);
+
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [lyricsStatus, setLyricsStatus] = useState<LyricsLookupStatus>('idle');
-  const [dnaByLevel, setDnaByLevel] = useState<Partial<Record<AnalysisLevel, AudioDNA>>>({});
+  const [geminiStatus, setGeminiStatus] = useState<GeminiStatus>('idle');
+  const [geminiError, setGeminiError] = useState('');
   const [currentWorld, setCurrentWorld] = useState<WorldMap | null>(null);
-  const [l3Config, setL3ConfigState] = useState<L3Config>(() => ({
-    artist: '',
-    track: '',
-    lyrics: '',
-    syncedLyrics: [],
-    geminiApiKey: loadStored(GEMINI_KEY_STORAGE, ''),
-    geminiModel: loadStored(GEMINI_MODEL_STORAGE, 'gemini-2.5-flash'),
+
+  const [geminiConfig, setGeminiConfigState] = useState<GeminiConfig>(() => ({
+    apiKey: loadStored(GEMINI_KEY_STORAGE, import.meta.env.VITE_GEMINI_API_KEY ?? ''),
+    model: loadStored(GEMINI_MODEL_STORAGE, 'gemini-2.5-flash'),
   }));
 
-  const setL3Config = useCallback((next: L3Config) => {
-    setL3ConfigState(next);
+  const setGeminiConfig = useCallback((next: GeminiConfig) => {
+    setGeminiConfigState(next);
     try {
-      window.localStorage.setItem(GEMINI_KEY_STORAGE, next.geminiApiKey);
-      window.localStorage.setItem(GEMINI_MODEL_STORAGE, next.geminiModel);
+      window.localStorage.setItem(GEMINI_KEY_STORAGE, next.apiKey);
+      window.localStorage.setItem(GEMINI_MODEL_STORAGE, next.model);
     } catch {
       // ignore storage errors
     }
   }, []);
 
-  const applyWorld = useCallback(
-    (dna: AudioDNA) => {
-      const world = generateWorld(dna);
-      setCurrentWorld(world);
-      onWorldReady(world);
+  const runGeminiOverlay = useCallback(
+    async (
+      terrain: TerrainField,
+      dna: AudioDNA,
+      nextLyrics: string,
+      cfg: GeminiConfig
+    ) => {
+      if (!cfg.apiKey.trim()) {
+        setGeminiStatus('idle');
+        setGeminiError('');
+        return;
+      }
+      setGeminiStatus('generating');
+      setGeminiError('');
+      const res = await generateGeminiBlueprint({
+        apiKey: cfg.apiKey,
+        model: cfg.model,
+        dna,
+        terrain,
+        lyrics: nextLyrics,
+      });
+      if (res.blueprint) {
+        const nextWorld = applyOverlay(terrain, dna, res.blueprint);
+        setCurrentWorld(nextWorld);
+        onWorldReady(nextWorld);
+        setGeminiStatus('done');
+      } else {
+        setGeminiStatus('error');
+        setGeminiError(res.error ?? 'Gemini failed.');
+      }
     },
     [onWorldReady]
-  );
-
-  const runAllLevels = useCallback(
-    async (buf: AudioBuffer, title: string, cfg: L3Config, activeLvl: AnalysisLevel) => {
-      setIsAnalyzing(true);
-      try {
-        const [d1, d2, d3] = await Promise.all([
-          analyzeAudio(buf, title, 1, cfg),
-          analyzeAudio(buf, title, 2, cfg),
-          analyzeAudio(buf, title, 3, cfg),
-        ]);
-        const nextMap: Record<AnalysisLevel, AudioDNA> = { 1: d1, 2: d2, 3: d3 };
-        setDnaByLevel(nextMap);
-        applyWorld(nextMap[activeLvl]);
-      } finally {
-        setIsAnalyzing(false);
-      }
-    },
-    [applyWorld]
-  );
-
-  const lookupLyrics = useCallback(
-    async (
-      buf: AudioBuffer | null,
-      overrideArtist?: string,
-      overrideTrack?: string,
-      currentCfg?: L3Config,
-      autoSwitchToL3 = false
-    ) => {
-      const cfg = currentCfg ?? l3Config;
-      const artist = overrideArtist ?? cfg.artist;
-      const track = overrideTrack ?? (cfg.track || trackTitle);
-      if (!track.trim()) return;
-
-      setLyricsStatus('searching');
-      try {
-        const found = await fetchLyricsFromLRCLIB(track, artist, buf?.duration);
-        if (!found) {
-          setLyricsStatus('not-found');
-          return;
-        }
-        const nextCfg: L3Config = {
-          ...cfg,
-          artist: found.matchedArtist || artist,
-          track: found.matchedTitle || track,
-          lyrics: found.plainLyrics,
-          syncedLyrics: found.syncedLyrics,
-        };
-        setL3Config(nextCfg);
-        setLyricsStatus('found');
-
-        if (buf) {
-          const d3 = await analyzeAudio(buf, nextCfg.track || trackTitle, 3, nextCfg);
-          setDnaByLevel((prev) => ({ ...prev, 3: d3 }));
-          if (autoSwitchToL3 || level === 3) {
-            setLevel(3);
-            applyWorld(d3);
-          }
-        }
-      } catch {
-        setLyricsStatus('error');
-      }
-    },
-    [applyWorld, l3Config, level, trackTitle]
   );
 
   const uploadFile = useCallback(
     async (file: File) => {
       setIsAnalyzing(true);
+      setGeminiStatus('idle');
+      setGeminiError('');
+      setLyricsStatus('idle');
+      setLyrics('');
+      setSyncedLyrics([]);
+
       const parsed = parseArtistTitle(file.name);
       const displayTitle = parsed.title || file.name.replace(/\.[^.]+$/, '');
       setTrackTitle(displayTitle);
-      setLyricsStatus('idle');
-
-      const nextCfg: L3Config = {
-        ...l3Config,
-        artist: parsed.artist,
-        track: displayTitle,
-        lyrics: '',
-        syncedLyrics: [],
-      };
-      setL3Config(nextCfg);
+      setArtist(parsed.artist);
 
       try {
         const buf = await decodeAudioFile(file);
         onBufferReady(buf);
-        await runAllLevels(buf, displayTitle, nextCfg, level);
-        // Fire-and-forget LRCLIB lookup so map renders immediately
-        void lookupLyrics(buf, parsed.artist, displayTitle, nextCfg, false);
+
+        // Stage 1: Analyze song acoustics + generate pure TerrainField
+        const dna = await analyzeSong(buf, displayTitle, parsed.artist);
+        const terrain = generateTerrain(dna);
+        dnaRef.current = dna;
+        terrainRef.current = terrain;
+
+        // Render immediately with acoustic overlay while LRCLIB + Gemini run
+        const initialWorld = applyOverlay(terrain, dna);
+        setCurrentWorld(initialWorld);
+        onWorldReady(initialWorld);
+        setIsAnalyzing(false);
+
+        // Fetch lyrics from LRCLIB first (so Gemini receives them!)
+        let fetchedLyrics = '';
+        setLyricsStatus('searching');
+        const found = await fetchLyricsFromLRCLIB(displayTitle, parsed.artist, buf.duration);
+        if (found) {
+          fetchedLyrics = found.plainLyrics;
+          setLyrics(found.plainLyrics);
+          setSyncedLyrics(found.syncedLyrics);
+          if (found.matchedArtist) setArtist(found.matchedArtist);
+          if (found.matchedTitle) setTrackTitle(found.matchedTitle);
+          dna.artist = found.matchedArtist || parsed.artist;
+          dna.trackTitle = found.matchedTitle || displayTitle;
+          setLyricsStatus('found');
+        } else {
+          setLyricsStatus('not-found');
+        }
+
+        // Stage 2: Dress the exact generated terrain with Gemini overlay
+        if (geminiConfig.apiKey.trim()) {
+          await runGeminiOverlay(terrain, dna, fetchedLyrics, geminiConfig);
+        }
       } catch {
         setIsAnalyzing(false);
         setTrackTitle('');
@@ -155,47 +157,61 @@ export function useSongAnalysis({
         );
       }
     },
-    [decodeAudioFile, l3Config, level, lookupLyrics, onBufferReady, runAllLevels]
+    [decodeAudioFile, geminiConfig, onBufferReady, onWorldReady, runGeminiOverlay]
   );
 
-  const switchLevel = useCallback(
-    (next: AnalysisLevel) => {
-      setLevel(next);
-      const dna = dnaByLevel[next];
-      if (dna) applyWorld(dna);
-    },
-    [applyWorld, dnaByLevel]
-  );
+  const fetchLyricsManually = useCallback(
+    async (durationSec?: number) => {
+      if (!trackTitle.trim()) return;
+      setLyricsStatus('searching');
+      const found = await fetchLyricsFromLRCLIB(trackTitle, artist, durationSec);
+      if (!found) {
+        setLyricsStatus('not-found');
+        return;
+      }
+      setLyrics(found.plainLyrics);
+      setSyncedLyrics(found.syncedLyrics);
+      if (found.matchedArtist) setArtist(found.matchedArtist);
+      if (found.matchedTitle) setTrackTitle(found.matchedTitle);
+      setLyricsStatus('found');
 
-  const refreshL3 = useCallback(
-    async (buffer: AudioBuffer | null) => {
-      if (!buffer) return;
-      setIsAnalyzing(true);
-      try {
-        const d3 = await analyzeAudio(buffer, trackTitle, 3, l3Config);
-        setDnaByLevel((prev) => ({ ...prev, 3: d3 }));
-        setLevel(3);
-        applyWorld(d3);
-      } finally {
-        setIsAnalyzing(false);
+      if (terrainRef.current && dnaRef.current && geminiConfig.apiKey.trim()) {
+        dnaRef.current.artist = found.matchedArtist || artist;
+        dnaRef.current.trackTitle = found.matchedTitle || trackTitle;
+        await runGeminiOverlay(terrainRef.current, dnaRef.current, found.plainLyrics, geminiConfig);
       }
     },
-    [applyWorld, l3Config, trackTitle]
+    [artist, geminiConfig, runGeminiOverlay, trackTitle]
   );
+
+  const regenerateOverlay = useCallback(async () => {
+    if (!terrainRef.current || !dnaRef.current) return;
+    if (geminiConfig.apiKey.trim()) {
+      await runGeminiOverlay(terrainRef.current, dnaRef.current, lyrics, geminiConfig);
+    } else {
+      const world = applyOverlay(terrainRef.current, dnaRef.current);
+      setCurrentWorld(world);
+      onWorldReady(world);
+    }
+  }, [geminiConfig, lyrics, onWorldReady, runGeminiOverlay]);
 
   return {
     trackTitle,
-    level,
+    setTrackTitle,
+    artist,
+    setArtist,
+    lyrics,
+    setLyrics,
+    syncedLyrics,
     isAnalyzing,
     lyricsStatus,
-    dnaByLevel,
-    activeDNA: dnaByLevel[level] ?? null,
+    geminiStatus,
+    geminiError,
+    geminiConfig,
+    setGeminiConfig,
     currentWorld,
-    l3Config,
-    setL3Config,
     uploadFile,
-    lookupLyrics,
-    switchLevel,
-    refreshL3,
+    fetchLyricsManually,
+    regenerateOverlay,
   };
 }

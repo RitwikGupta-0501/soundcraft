@@ -1,44 +1,54 @@
 import { Search, Sparkles, Upload, X } from 'lucide-react';
-import { AnalysisLevel, AudioDNA, L3Config, LyricsLookupStatus, WorldMap } from '../types';
+import { GeminiConfig, GeminiStatus, LyricsLookupStatus, WorldMap } from '../types';
 import { StatBox } from './ui/StatBox';
 import { TagList } from './ui/TagList';
 
 interface SidebarProps {
   open: boolean;
-  level: AnalysisLevel;
-  activeDNA: AudioDNA | null;
-  currentWorld: WorldMap | null;
-  l3Config: L3Config;
+  world: WorldMap | null;
+  artist: string;
+  trackTitle: string;
+  lyrics: string;
   lyricsStatus: LyricsLookupStatus;
-  hasAudio: boolean;
+  geminiConfig: GeminiConfig;
+  geminiStatus: GeminiStatus;
+  geminiError: string;
   onToggleOpen: (open: boolean) => void;
   onUploadFile: (file: File) => void;
-  onL3ConfigChange: (next: L3Config) => void;
+  onArtistChange: (v: string) => void;
+  onTrackTitleChange: (v: string) => void;
+  onLyricsChange: (v: string) => void;
+  onGeminiConfigChange: (next: GeminiConfig) => void;
   onFetchLyrics: () => void;
-  onRefreshL3: () => void;
+  onRegenerateOverlay: () => void;
 }
 
-const LYRICS_STATUS_LABEL: Record<LyricsLookupStatus, string> = {
+const LYRICS_LABEL: Record<LyricsLookupStatus, string> = {
   idle: '',
   searching: 'Searching LRCLIB...',
-  found: 'Synced/plain lyrics loaded',
+  found: 'Lyrics loaded from LRCLIB',
   'not-found': 'No match on LRCLIB — paste manually',
-  error: 'LRCLIB request failed',
+  error: 'LRCLIB lookup failed',
 };
 
 export function Sidebar({
   open,
-  level,
-  activeDNA,
-  currentWorld,
-  l3Config,
+  world,
+  artist,
+  trackTitle,
+  lyrics,
   lyricsStatus,
-  hasAudio,
+  geminiConfig,
+  geminiStatus,
+  geminiError,
   onToggleOpen,
   onUploadFile,
-  onL3ConfigChange,
+  onArtistChange,
+  onTrackTitleChange,
+  onLyricsChange,
+  onGeminiConfigChange,
   onFetchLyrics,
-  onRefreshL3,
+  onRegenerateOverlay,
 }: SidebarProps) {
   if (!open) {
     return (
@@ -52,6 +62,8 @@ export function Sidebar({
       </button>
     );
   }
+
+  const dna = world?.dna;
 
   return (
     <aside className="side-panel">
@@ -86,49 +98,43 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* AudioDNA Readout */}
-      {activeDNA && (
+      {/* World Summary */}
+      {world && dna && (
         <div className="glass-card panel-section">
           <div className="section-label">
-            <span>AudioDNA · L{level}</span>
-            <span>{activeDNA.analysisMs} ms</span>
+            <span>World Telemetry</span>
+            <span>{world.usedGemini ? 'Gemini' : dna.mirBackend}</span>
           </div>
           <div className="stat-grid">
-            <StatBox label="Tempo" value={`${activeDNA.bpm} BPM`} />
-            <StatBox label="Key" value={activeDNA.key} />
-            <StatBox label="Valence" value={`${Math.round(activeDNA.valence * 100)}%`} />
-            <StatBox label="Arousal" value={`${Math.round(activeDNA.arousal * 100)}%`} />
-            <StatBox
-              label="Biome"
-              value={currentWorld?.dominantBiome ?? '—'}
-              style={{ fontSize: 11.5 }}
-            />
+            <StatBox label="Tempo" value={`${dna.bpm} BPM`} />
+            <StatBox label="Key" value={dna.key} />
+            <StatBox label="Land" value={`${Math.round(world.summary.landRatio * 100)}%`} />
+            <StatBox label="Landmarks" value={world.landmarks.length} />
+            <StatBox label="Biome" value={world.dominantBiome} style={{ fontSize: 11.5 }} />
             <StatBox
               label="Weather"
-              value={currentWorld?.weather ?? 'clear'}
+              value={world.weather}
               style={{ textTransform: 'capitalize' }}
             />
             <StatBox
               label="Centerpiece"
-              value={currentWorld?.hero?.name ?? 'Natural'}
+              value={world.hero?.name ?? 'Natural'}
+              style={{ fontSize: 11.5 }}
+            />
+            <StatBox
+              label="Valence / Arousal"
+              value={`${Math.round(dna.valence * 100)} / ${Math.round(dna.arousal * 100)}`}
               style={{ fontSize: 11.5 }}
             />
           </div>
-
-          <TagList tags={activeDNA.tags} />
-
-          <ul className="insight-list">
-            {activeDNA.insights.map((ins, i) => (
-              <li key={i}>{ins}</li>
-            ))}
-          </ul>
+          <TagList tags={world.themes} />
         </div>
       )}
 
-      {/* L3 Lyrics (LRCLIB) & Optional LLM */}
+      {/* Lyrics (LRCLIB) + Gemini Overlay */}
       <div className="glass-card panel-section">
         <div className="section-label">
-          <span>L3 Lyrics (LRCLIB)</span>
+          <span>Overlay · Lyrics & Gemini</span>
           <Sparkles size={12} color="#38bdf8" />
         </div>
 
@@ -136,14 +142,14 @@ export function Sidebar({
           <input
             className="text-input"
             placeholder="Artist"
-            value={l3Config.artist}
-            onChange={(e) => onL3ConfigChange({ ...l3Config, artist: e.target.value })}
+            value={artist}
+            onChange={(e) => onArtistChange(e.target.value)}
           />
           <input
             className="text-input"
             placeholder="Track title"
-            value={l3Config.track}
-            onChange={(e) => onL3ConfigChange({ ...l3Config, track: e.target.value })}
+            value={trackTitle}
+            onChange={(e) => onTrackTitleChange(e.target.value)}
           />
         </div>
 
@@ -151,10 +157,10 @@ export function Sidebar({
           type="button"
           className="icon-btn"
           style={{ justifyContent: 'center' }}
-          disabled={lyricsStatus === 'searching' || !l3Config.track.trim()}
+          disabled={lyricsStatus === 'searching' || !trackTitle.trim()}
           onClick={onFetchLyrics}
         >
-          <Search size={12} /> {lyricsStatus === 'searching' ? 'Fetching...' : 'Fetch Lyrics (LRCLIB)'}
+          <Search size={12} /> {lyricsStatus === 'searching' ? 'Searching...' : 'Fetch Lyrics (LRCLIB)'}
         </button>
 
         {lyricsStatus !== 'idle' && (
@@ -165,48 +171,60 @@ export function Sidebar({
               color: lyricsStatus === 'found' ? '#86efac' : lyricsStatus === 'error' ? '#fca5a5' : '#9aa7b8',
             }}
           >
-            {LYRICS_STATUS_LABEL[lyricsStatus]}
+            {LYRICS_LABEL[lyricsStatus]}
           </div>
         )}
 
         <textarea
           className="lyrics-input"
           rows={4}
-          placeholder="Paste or fetch lyrics to shape names, themes & lore..."
-          value={l3Config.lyrics}
-          onChange={(e) => onL3ConfigChange({ ...l3Config, lyrics: e.target.value })}
+          placeholder="Fetched or pasted lyrics guide Gemini's world overlay..."
+          value={lyrics}
+          onChange={(e) => onLyricsChange(e.target.value)}
         />
 
         <div className="section-label" style={{ marginTop: 4 }}>
-          <span>Gemini World Director</span>
-          <span style={{ fontSize: 9.5, color: l3Config.geminiApiKey.trim() ? '#86efac' : '#9aa7b8' }}>
-            {l3Config.geminiApiKey.trim() ? 'Key Set' : 'Optional'}
+          <span>Gemini API Key</span>
+          <span style={{ fontSize: 9.5, color: geminiConfig.apiKey.trim() ? '#86efac' : '#9aa7b8' }}>
+            {geminiConfig.apiKey.trim() ? 'Ready' : 'Paste below or .env.local'}
           </span>
         </div>
         <input
           className="text-input"
           type="password"
-          placeholder="Paste Google Gemini API key..."
-          value={l3Config.geminiApiKey}
-          onChange={(e) => onL3ConfigChange({ ...l3Config, geminiApiKey: e.target.value })}
+          placeholder="AIza... (saved locally in browser)"
+          value={geminiConfig.apiKey}
+          onChange={(e) => onGeminiConfigChange({ ...geminiConfig, apiKey: e.target.value })}
         />
         <select
           className="text-input"
-          value={l3Config.geminiModel}
-          onChange={(e) => onL3ConfigChange({ ...l3Config, geminiModel: e.target.value })}
+          value={geminiConfig.model}
+          onChange={(e) => onGeminiConfigChange({ ...geminiConfig, model: e.target.value })}
         >
           <option value="gemini-2.5-flash">gemini-2.5-flash (fast)</option>
           <option value="gemini-2.5-pro">gemini-2.5-pro (richer)</option>
           <option value="gemini-2.0-flash">gemini-2.0-flash</option>
         </select>
+
+        {geminiStatus === 'error' && geminiError && (
+          <div className="demo-meta" style={{ color: '#fca5a5', textAlign: 'center' }}>
+            {geminiError}
+          </div>
+        )}
+
         <button
           type="button"
           className="icon-btn"
-          style={{ justifyContent: 'center', opacity: hasAudio ? 1 : 0.5 }}
-          disabled={!hasAudio}
-          onClick={onRefreshL3}
+          style={{ justifyContent: 'center', opacity: world ? 1 : 0.5 }}
+          disabled={!world || geminiStatus === 'generating'}
+          onClick={onRegenerateOverlay}
         >
-          <Sparkles size={13} /> {l3Config.geminiApiKey.trim() ? 'Generate with Gemini' : 'Regenerate L3 Lore'}
+          <Sparkles size={13} />{' '}
+          {geminiStatus === 'generating'
+            ? 'Directing World...'
+            : geminiConfig.apiKey.trim()
+            ? 'Re-dress World with Gemini'
+            : 'Refresh Overlay'}
         </button>
       </div>
     </aside>
