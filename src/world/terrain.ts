@@ -135,8 +135,29 @@ export function generateTerrain(dna: AudioDNA, resolution = 144): TerrainField {
     const landMask = Math.max(0, Math.min(1, (c - 0.28) / 0.22));
     const h = Math.max(0, Math.min(1, c + pv * eMult * landMask));
     heights[i] = h;
-    if (h > seaLevel) landCells++;
-    if (h > maxHeight) maxHeight = h;
+  }
+
+  // 1 light pass of adaptive smoothing: kills 1-vertex aliasing spikes while
+  // keeping epic mountain ridges & cliffs sharp (inversely scaled by song grit).
+  const smoothBlend = 0.45 - dna.grit * 0.27; // calm ~0.45, gritty ~0.18
+  const smoothed = new Float32Array(heights);
+  for (let gz = 1; gz < resolution - 1; gz++) {
+    for (let gx = 1; gx < resolution - 1; gx++) {
+      const idx = gz * resolution + gx;
+      const avg =
+        (heights[idx - 1] +
+          heights[idx + 1] +
+          heights[idx - resolution] +
+          heights[idx + resolution]) *
+        0.25;
+      smoothed[idx] = heights[idx] * (1 - smoothBlend) + avg * smoothBlend;
+    }
+  }
+  heights.set(smoothed);
+
+  for (let i = 0; i < heights.length; i++) {
+    if (heights[i] > seaLevel) landCells++;
+    if (heights[i] > maxHeight) maxHeight = heights[i];
   }
 
   // Compute objective slope / ruggedness across land
