@@ -344,8 +344,43 @@ export class SoundcraftEngine {
     const yScale = world.elevationScale * 2.5;
     const texData = new Uint8Array(res * res * 4);
 
+    // Visual-only volcano morph on a cloned height buffer so the volcano
+    // rises seamlessly FROM THE GROUND (never a separate cap on top of mountains!)
+    const renderHeights = new Float32Array(world.heights);
+    const volcanicMask = new Float32Array(res * res);
+    if (world.hero?.kind === 'volcano') {
+      const hx = world.hero.x;
+      const hz = world.hero.z;
+      const outerR = 0.21;
+      const rimH = Math.min(1.0, Math.max(world.hero.height + 0.16, 0.92));
+      const pitH = rimH - 0.19;
+      for (let gz = 0; gz < res; gz++) {
+        const nz = gz / (res - 1) - 0.5;
+        for (let gx = 0; gx < res; gx++) {
+          const nx = gx / (res - 1) - 0.5;
+          const d = Math.hypot(nx - hx, nz - hz);
+          if (d >= outerR) continue;
+          const idx = gz * res + gx;
+          const u = d / outerR;
+          if (u <= 0.26) {
+            const innerT = u / 0.26;
+            renderHeights[idx] = pitH + (rimH - pitH) * (innerT * innerT);
+            volcanicMask[idx] = 1.0;
+          } else {
+            const slopeT = (u - 0.26) / 0.74;
+            const smooth = Math.pow(1 - slopeT, 1.85);
+            renderHeights[idx] = renderHeights[idx] * (1 - smooth) + rimH * smooth;
+            volcanicMask[idx] = Math.min(1, smooth * 1.25);
+          }
+        }
+      }
+    }
+
+    const lavaRimColor = new THREE.Color('#ff5519');
+    const basaltColor = new THREE.Color('#2c2226');
+
     for (let i = 0; i < posAttr.count; i++) {
-      const h = world.heights[i];
+      const h = renderHeights[i];
       const biome = world.biomes[i];
       const y = (h - world.seaLevel) * yScale;
       posAttr.setY(i, Math.max(-0.55, y));
@@ -367,6 +402,15 @@ export class SoundcraftEngine {
           this.scratchColor.multiplyScalar(0.92 + h * 0.18);
         }
       }
+
+      const vm = volcanicMask[i];
+      if (vm > 0.01) {
+        this.scratchColor.lerp(basaltColor, Math.min(1, vm * 0.92));
+        if (vm > 0.92) {
+          this.scratchColor.lerp(lavaRimColor, (vm - 0.92) * 5.0);
+        }
+      }
+
       colors[i * 3] = this.scratchColor.r;
       colors[i * 3 + 1] = this.scratchColor.g;
       colors[i * 3 + 2] = this.scratchColor.b;
@@ -447,13 +491,18 @@ export class SoundcraftEngine {
     // 4. Instanced Props
     this.buildInstancedProps(world, yScale);
 
-    // 4b. Optional Hero Centerpiece (only spawned when the terrain/song earns it)
+    // 4b. Optional Hero Centerpiece (for volcano, seat directly inside the carved caldera!)
     const accentCol = new THREE.Color(p.accent);
     if (world.hero) {
-      const heroY =
+      let heroY =
         world.hero.kind === 'sunken_arch'
           ? 0.0
           : Math.max(0.08, (world.hero.height - world.seaLevel) * yScale);
+      if (world.hero.kind === 'volcano') {
+        const gx = Math.max(0, Math.min(res - 1, Math.round((world.hero.x + 0.5) * (res - 1))));
+        const gz = Math.max(0, Math.min(res - 1, Math.round((world.hero.z + 0.5) * (res - 1))));
+        heroY = Math.max(0.2, (renderHeights[gz * res + gx] - world.seaLevel) * yScale);
+      }
       this.heroVisual = createHeroStructure(world.hero.kind, accentCol, this.quality === 'high');
       this.heroVisual.group.position.set(
         world.hero.x * WORLD_SIZE,

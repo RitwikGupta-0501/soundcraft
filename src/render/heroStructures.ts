@@ -17,61 +17,49 @@ export function createHeroStructure(
   let glowLight: THREE.PointLight | undefined;
 
   if (kind === 'volcano') {
-    // Sculpted basalt cone + depressed rimmed caldera (always sits proudly above terrain!)
-    const coneMat = new THREE.MeshStandardMaterial({
-      color: '#2c2226',
-      roughness: 0.92,
-      flatShading: true,
-    });
-    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 2.35, 1.85, 14, 1, false), coneMat);
-    cone.position.y = 0.55;
-    cone.castShadow = castShadow;
-    cone.receiveShadow = castShadow;
-    group.add(cone);
-
-    // Bright glowing molten lava pool visible from BOTH 2D top-down and 2.5D isometric!
+    // Terrain itself is morphed into a seamless caldera cone — no floating cap!
     const lavaMat = new THREE.MeshStandardMaterial({
       color: '#ff6a1a',
       emissive: '#ff3b00',
-      emissiveIntensity: 2.1,
-      roughness: 0.2,
+      emissiveIntensity: 2.2,
+      roughness: 0.18,
     });
-    core = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.72, 0.18, 16), lavaMat);
-    core.position.y = 1.44;
+    core = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.85, 0.16, 16), lavaMat);
+    core.position.y = 0.24;
     group.add(core);
 
-    // 3 glowing lava streams flowing down the flanks of the volcano
+    // 3 glowing lava streams hugging the morphed caldera rim and flanks
     for (let i = 0; i < 3; i++) {
       const ang = (i / 3) * Math.PI * 2 + 0.5;
       const pts = [
-        new THREE.Vector3(Math.cos(ang) * 0.72, 1.46, Math.sin(ang) * 0.72),
-        new THREE.Vector3(Math.cos(ang) * 1.18, 0.98, Math.sin(ang) * 1.18),
-        new THREE.Vector3(Math.cos(ang) * 1.68, 0.36, Math.sin(ang) * 1.68),
-        new THREE.Vector3(Math.cos(ang) * 2.15, -0.18, Math.sin(ang) * 2.15),
+        new THREE.Vector3(Math.cos(ang) * 0.72, 0.28, Math.sin(ang) * 0.72),
+        new THREE.Vector3(Math.cos(ang) * 1.18, 0.52, Math.sin(ang) * 1.18),
+        new THREE.Vector3(Math.cos(ang) * 1.85, -0.05, Math.sin(ang) * 1.85),
+        new THREE.Vector3(Math.cos(ang) * 2.55, -0.72, Math.sin(ang) * 2.55),
       ];
       const streamCurve = new THREE.CatmullRomCurve3(pts);
-      const streamGeo = new THREE.TubeGeometry(streamCurve, 14, 0.13, 6, false);
+      const streamGeo = new THREE.TubeGeometry(streamCurve, 14, 0.12, 6, false);
       const stream = new THREE.Mesh(streamGeo, lavaMat);
       group.add(stream);
     }
 
-    // Warm rim volcanic glow
-    glowLight = new THREE.PointLight('#ff5a1f', 7.5, 12);
-    glowLight.position.set(0, 2.0, 0);
+    // Warm glowing caldera light
+    glowLight = new THREE.PointLight('#ff5a1f', 8.0, 14);
+    glowLight.position.set(0, 1.1, 0);
     group.add(glowLight);
 
-    // Jagged obsidian spines ringing the crater rim
-    for (let i = 0; i < 7; i++) {
-      const ang = (i / 7) * Math.PI * 2 + 0.2;
-      const spire = new THREE.Mesh(
-        new THREE.ConeGeometry(0.18 + (i % 2) * 0.08, 0.58 + (i % 3) * 0.24, 5),
-        coneMat
-      );
-      spire.position.set(Math.cos(ang) * 0.92, 1.62, Math.sin(ang) * 0.92);
-      spire.rotation.z = -Math.cos(ang) * 0.22;
-      spire.rotation.x = Math.sin(ang) * 0.22;
-      spire.castShadow = castShadow;
-      group.add(spire);
+    // Subtle basalt rock outcrops right along the rim
+    const rockMat = new THREE.MeshStandardMaterial({
+      color: '#2c2226',
+      roughness: 0.94,
+      flatShading: true,
+    });
+    for (let i = 0; i < 5; i++) {
+      const ang = (i / 5) * Math.PI * 2 + 0.25;
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18 + (i % 2) * 0.08, 0), rockMat);
+      rock.position.set(Math.cos(ang) * 1.12, 0.56, Math.sin(ang) * 1.12);
+      rock.castShadow = castShadow;
+      group.add(rock);
     }
   } else if (kind === 'crystal_spire') {
     const crystalMat = new THREE.MeshStandardMaterial({
