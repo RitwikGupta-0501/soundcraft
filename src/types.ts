@@ -6,6 +6,8 @@ export type QualityMode = 'low' | 'high';
 
 export type WeatherType = 'clear' | 'mist' | 'rain' | 'snow' | 'storm' | 'embers';
 
+export type L2Backend = 'essentia-wasm' | 'heuristics-fallback';
+
 export type BiomeId =
   | 'deep_water'
   | 'shallow_water'
@@ -16,6 +18,20 @@ export type BiomeId =
   | 'rock'
   | 'snow'
   | 'volcanic';
+
+export type LandmarkKind =
+  | 'harbor'
+  | 'lighthouse'
+  | 'ruins'
+  | 'tower'
+  | 'summit'
+  | 'observatory'
+  | 'campfire';
+
+export interface SyncedLyricLine {
+  time: number;
+  text: string;
+}
 
 export interface TimelineSample {
   /** Normalized position in song [0..1] */
@@ -47,6 +63,7 @@ export interface PeakEvent {
 export interface AudioDNA {
   level: AnalysisLevel;
   engineName: string;
+  l2Backend?: L2Backend;
   trackTitle: string;
   duration: number;
   /** Deterministic 32-bit seed derived from audio fingerprint */
@@ -80,7 +97,10 @@ export interface AudioDNA {
   /** World naming & subtitle (enriched in Level 3) */
   worldTitle: string;
   worldSubtitle: string;
+  regionNames: string[];
   landmarkNames: string[];
+  /** Optional timestamped lyrics from LRCLIB */
+  syncedLyrics?: SyncedLyricLine[];
   /** Per-window timeline samples for geography shaping */
   timeline: TimelineSample[];
   /** Major energy peaks / drops for landmark placement */
@@ -93,6 +113,7 @@ export interface AudioDNA {
 
 export interface Landmark {
   id: string;
+  kind: LandmarkKind;
   name: string;
   /** Normalized map coordinate [-0.5..0.5] */
   x: number;
@@ -105,6 +126,14 @@ export interface Landmark {
   /** Corresponding normalized song position [0..1] */
   t: number;
   intensity: number;
+}
+
+export interface RegionLabel {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  height: number;
 }
 
 export interface PropPlacement {
@@ -152,6 +181,8 @@ export interface WorldMap {
   weather: WeatherType;
   /** Placed landmarks tied to song timestamps */
   landmarks: Landmark[];
+  /** Named cartographic regions */
+  regions: RegionLabel[];
   /** Instanced prop placements */
   props: PropPlacement[];
   /** Dominant biome label */
@@ -172,9 +203,14 @@ export interface LiveAudioFrame {
 }
 
 export interface L3Config {
+  artist: string;
+  track: string;
   lyrics: string;
+  syncedLyrics: SyncedLyricLine[];
   /** Optional OpenAI-compatible endpoint (e.g., local Ollama http://localhost:11434/v1) */
   llmEndpoint: string;
   llmApiKey: string;
   llmModel: string;
 }
+
+export type LyricsLookupStatus = 'idle' | 'searching' | 'found' | 'not-found' | 'error';

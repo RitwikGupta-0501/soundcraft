@@ -6,6 +6,9 @@ export default defineConfig({
   worker: {
     format: 'es',
   },
+  optimizeDeps: {
+    exclude: ['essentia.js'],
+  },
   server: {
     port: 5173,
   },
