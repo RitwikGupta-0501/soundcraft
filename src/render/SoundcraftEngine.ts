@@ -564,9 +564,10 @@ export class SoundcraftEngine {
       this.worldGroup.add(im);
     };
 
-    const gCol = new THREE.Color(world.palette.ground).multiplyScalar(0.75);
-    makeMesh('pine', new THREE.ConeGeometry(0.16, 0.48, 5), new THREE.MeshStandardMaterial({ color: gCol, roughness: 0.88, flatShading: true }), 0.22);
-    makeMesh('tree', new THREE.DodecahedronGeometry(0.19, 0), new THREE.MeshStandardMaterial({ color: gCol, roughness: 0.9, flatShading: true }), 0.16);
+    const pineCol = new THREE.Color(world.palette.ground).multiplyScalar(0.58);
+    const treeCol = new THREE.Color(world.palette.ground).offsetHSL(0.02, 0.08, -0.06);
+    makeMesh('pine', new THREE.ConeGeometry(0.18, 0.56, 5), new THREE.MeshStandardMaterial({ color: pineCol, roughness: 0.88, flatShading: true }), 0.26);
+    makeMesh('tree', new THREE.DodecahedronGeometry(0.22, 0), new THREE.MeshStandardMaterial({ color: treeCol, roughness: 0.9, flatShading: true }), 0.18);
     makeMesh('sakura_tree', new THREE.DodecahedronGeometry(0.21, 0), new THREE.MeshStandardMaterial({ color: '#fbcfe8', roughness: 0.8, flatShading: true }), 0.2);
     makeMesh('flower_field', new THREE.CylinderGeometry(0.18, 0.2, 0.06, 6), new THREE.MeshStandardMaterial({ color: '#f472b6', roughness: 0.75, flatShading: true }), 0.03);
     makeMesh('rock', new THREE.DodecahedronGeometry(0.15, 0), new THREE.MeshStandardMaterial({ color: world.palette.rock, roughness: 0.95, flatShading: true }), 0.07);

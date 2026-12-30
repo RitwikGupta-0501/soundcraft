@@ -436,21 +436,21 @@ export function buildWorldFromSpec(
     }
   }
 
-  // Poisson-disc prop sampling (above water, off path, not too steep)
-  const samples = samplePoissonDisc(0.085, propsRand, 420);
+  // Poisson-disc prop sampling (richer spacing for the 22×22 diorama slab)
+  const samples = samplePoissonDisc(0.058, propsRand, 900);
   const props: PlacedProp[] = [];
   for (const pt of samples) {
     const z = sampleH(pt.x, pt.y);
-    if (z <= waterLevel + 0.02) continue;
+    if (z <= waterLevel + 0.015) continue;
 
     // Keep clear of landmarks & path
-    if (landmarks.some((lm) => Math.hypot(pt.x - lm.x, pt.y - lm.y) < 0.14)) continue;
-    if (pathPoints.some((pp, k) => k % 2 === 0 && Math.hypot(pt.x - pp.x, pt.y - pp.y) < 0.05)) continue;
+    if (landmarks.some((lm) => Math.hypot(pt.x - lm.x, pt.y - lm.y) < 0.12)) continue;
+    if (pathPoints.some((pp, k) => k % 2 === 0 && Math.hypot(pt.x - pp.x, pt.y - pp.y) < 0.042)) continue;
 
     // Check slope
     const eps = 0.02;
     const slope = Math.hypot(sampleH(pt.x + eps, pt.y) - sampleH(pt.x - eps, pt.y), sampleH(pt.x, pt.y + eps) - sampleH(pt.x, pt.y - eps)) / (2 * eps);
-    if (slope > 0.68) continue;
+    if (slope > 0.88) continue;
 
     // Nearest region determines prop pool
     let nearest = spec.regions[0];
@@ -468,7 +468,7 @@ export function buildWorldFromSpec(
       spec.global.biome === 'snow' ? 'pine' : spec.global.biome === 'city' ? 'building' : spec.global.biome === 'desert' ? 'rock' : 'tree';
     if (pool.length > 0) {
       const choice = pool[Math.floor(propsRand() * pool.length)];
-      if (propsRand() > choice.density + 0.25) continue;
+      if (propsRand() > Math.min(1, choice.density + 0.45)) continue;
       asset = choice.asset;
     }
 
@@ -477,7 +477,7 @@ export function buildWorldFromSpec(
       x: pt.x,
       y: pt.y,
       z,
-      scale: 0.72 + propsRand() * 0.58,
+      scale: 0.92 + propsRand() * 0.72,
       rotation: propsRand() * Math.PI * 2,
     });
   }
