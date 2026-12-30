@@ -135,8 +135,8 @@ export async function compileWorldSpec(input: CompileSpecInput): Promise<WorldSp
   const gP = normPercentile(dsp.percussiveShare, REFERENCE_BOUNDS.P);
   const gLo = normPercentile(dsp.loShare, REFERENCE_BOUNDS.Lo);
   const gHi = normPercentile(dsp.hiShare, REFERENCE_BOUNDS.Hi);
-  const gV = normPercentile(dsp.valence, REFERENCE_BOUNDS.V);
-  const gA = normPercentile(dsp.arousal, REFERENCE_BOUNDS.A);
+  const gV = Math.max(0, Math.min(1, dsp.valence));
+  const gA = Math.max(0, Math.min(1, dsp.arousal));
   const gControls = computeDerivedControls({
     L: gL,
     A: gA,
@@ -149,10 +149,30 @@ export async function compileWorldSpec(input: CompileSpecInput): Promise<WorldSp
     kappa: dsp.kappa,
   });
 
-  // Structure segmentation (full audio vs. preview lyrics)
-  const timeline = isPreview
+  // Structure segmentation (full audio vs. preview lyrics with audio fallback)
+  let timeline = isPreview
     ? segmentFromLyrics(syncedLyrics, duration)
     : segmentSongStructure(dsp.segmentFrames, dsp.beats, buffer.duration);
+
+  if (isPreview && timeline.length <= 1) {
+    const previewSegs = segmentSongStructure(dsp.segmentFrames, dsp.beats, buffer.duration);
+    if (previewSegs.length > 1) {
+      const scale = duration / Math.max(0.1, buffer.duration);
+      timeline = previewSegs.map((s) => ({
+        type: s.type,
+        start: Number((s.start * scale).toFixed(2)),
+        end: Number((s.end * scale).toFixed(2)),
+      }));
+    } else {
+      const aEnd = Number((duration * 0.32).toFixed(2));
+      const bEnd = Number((duration * 0.68).toFixed(2));
+      timeline = [
+        { type: 'A', start: 0, end: aEnd },
+        { type: 'B', start: aEnd, end: bEnd },
+        { type: 'C', start: bEnd, end: Number(duration.toFixed(2)) },
+      ];
+    }
+  }
 
   const uniqueTypes = Array.from(new Set(timeline.map((s) => s.type))) as SectionType[];
   const totalTimelineDur = timeline.reduce((a, s) => a + Math.max(0.1, s.end - s.start), 0);
@@ -167,7 +187,12 @@ export async function compileWorldSpec(input: CompileSpecInput): Promise<WorldSp
   const fallbackBiome = defaultBiomeFromAudio(gV, gA, gControls.B, gF);
   const fallbackParticles = defaultParticlesFromBiome(fallbackBiome, gA);
 
-  // Compile per-section SpecRegion stats (preview mode shares global values honestly)
+  const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+  // Compile per-section SpecRegion stats
+  // Full audio uses real matching beat frames; previews map proportional slices of the
+  // 30s audio plus a deterministic structural arc centered on the global baseline so
+  // sections don't collapse into a single uniform noise sheet.
   const baseRegions: SpecRegion[] = uniqueTypes.map((st, idx) => {
     const segs = timeline.filter((s) => s.type === st);
     const durShare = segs.reduce((a, s) => a + Math.max(0.1, s.end - s.start), 0) / totalTimelineDur;
@@ -176,32 +201,47 @@ export async function compileWorldSpec(input: CompileSpecInput): Promise<WorldSp
     let secV = gV;
     let secA = gA;
 
-    if (!isPreview) {
-      const matchingFrames = dsp.segmentFrames.filter((f) =>
-        segs.some((s) => f.start >= s.start && f.start < s.end)
-      );
-      if (matchingFrames.length > 0) {
-        const avg = (fn: (f: typeof matchingFrames[number]) => number) =>
-          matchingFrames.reduce((a, f) => a + fn(f), 0) / matchingFrames.length;
-        const sL = blendNormRel(avg((f) => f.loudnessDb), medL, REFERENCE_BOUNDS.L);
-        const sO = blendNormRel(avg((f) => f.onsetRate), medO, REFERENCE_BOUNDS.O);
-        const sF = blendNormRel(avg((f) => f.flatness), medF, REFERENCE_BOUNDS.F);
-        const sP = blendNormRel(avg((f) => f.percussive), medP, REFERENCE_BOUNDS.P);
-        const sC = blendNormRel(avg((f) => f.logCentroid), medC, REFERENCE_BOUNDS.C);
-        secA = Math.max(0, Math.min(1, sL * 0.4 + sO * 0.25 + sP * 0.2 + sF * 0.15));
-        secV = Math.max(0, Math.min(1, gV * 0.72 + (1 - sF) * 0.18 + sC * 0.1));
-        ctrl = computeDerivedControls({
-          L: sL,
-          A: secA,
-          O: sO,
-          P: sP,
-          F: sF,
-          V: secV,
-          C: sC,
-          K: dsp.K,
-          kappa: dsp.kappa,
-        });
-      }
+    const previewScale = isPreview ? buffer.duration / Math.max(0.1, duration) : 1;
+    const matchingFrames = dsp.segmentFrames.filter((f) =>
+      segs.some((s) => {
+        const s0 = s.start * previewScale;
+        const s1 = s.end * previewScale;
+        return f.start >= s0 && f.start < s1;
+      })
+    );
+    if (matchingFrames.length > 0) {
+      const avg = (fn: (f: typeof matchingFrames[number]) => number) =>
+        matchingFrames.reduce((a, f) => a + fn(f), 0) / matchingFrames.length;
+      const sL = blendNormRel(avg((f) => f.loudnessDb), medL, REFERENCE_BOUNDS.L);
+      const sO = blendNormRel(avg((f) => f.onsetRate), medO, REFERENCE_BOUNDS.O);
+      const sF = blendNormRel(avg((f) => f.flatness), medF, REFERENCE_BOUNDS.F);
+      const sP = blendNormRel(avg((f) => f.percussive), medP, REFERENCE_BOUNDS.P);
+      const sC = blendNormRel(avg((f) => f.logCentroid), medC, REFERENCE_BOUNDS.C);
+      secA = clamp01(sL * 0.4 + sO * 0.25 + sP * 0.2 + sF * 0.15);
+      secV = clamp01(gV * 0.72 + (1 - sF) * 0.18 + sC * 0.1);
+      ctrl = computeDerivedControls({
+        L: sL,
+        A: secA,
+        O: sO,
+        P: sP,
+        F: sF,
+        V: secV,
+        C: sC,
+        K: dsp.K,
+        kappa: dsp.kappa,
+      });
+    }
+
+    if (isPreview && uniqueTypes.length > 1) {
+      // Subtle deterministic energy/ruggedness arc (e.g. intro/verse low -> chorus high)
+      const phase = (idx / Math.max(1, uniqueTypes.length - 1)) * Math.PI;
+      const arc = Math.sin(phase) * 0.18 - 0.06;
+      const seedJitter = ((parseInt(seed.slice(idx * 2, idx * 2 + 2), 16) || 128) / 255 - 0.5) * 0.12;
+      ctrl = {
+        ...ctrl,
+        E: clamp01(ctrl.E + arc + seedJitter),
+        R: clamp01(ctrl.R + arc * 0.9 - seedJitter * 0.6),
+      };
     }
 
     return {

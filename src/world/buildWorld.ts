@@ -149,8 +149,8 @@ export function buildWorldFromSpec(
     const rx = lx * cosA - ly * sinA;
     const ry = lx * sinA + ly * cosA;
     const sigma = 0.6 * Math.sqrt(Math.max(0.08, r.share));
-    const base = 0.05 + 0.35 * Math.pow(r.E, 1.5);
-    const amp = (0.02 + 0.18 * r.R) * LANDFORM_AMP_MULT[r.landform] * biomeDef.heightScale;
+    const base = 0.06 + 0.42 * Math.pow(r.E, 1.25);
+    const amp = (0.06 + 0.28 * r.R) * LANDFORM_AMP_MULT[r.landform] * biomeDef.heightScale;
     const ridge = r.landform === 'peaks' ? 1 : smoothstep(0.5, 0.8, r.R);
     return {
       type: r.type,
