@@ -222,6 +222,7 @@ export interface WorldMap {
   worldSubtitle: string;
   themes: string[];
   usedGemini: boolean;
+  blueprint?: WorldBlueprint;
   landmarks: Landmark[];
   hero?: HeroFormation;
   regions: RegionLabel[];

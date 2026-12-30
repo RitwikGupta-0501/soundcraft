@@ -1,4 +1,5 @@
-import { Search, Sparkles, Upload, X } from 'lucide-react';
+import { useState } from 'react';
+import { Code2, Search, Sparkles, Upload, X } from 'lucide-react';
 import { GeminiConfig, GeminiStatus, LyricsLookupStatus, WorldMap } from '../types';
 import { StatBox } from './ui/StatBox';
 import { TagList } from './ui/TagList';
@@ -50,6 +51,8 @@ export function Sidebar({
   onFetchLyrics,
   onRegenerateOverlay,
 }: SidebarProps) {
+  const [showBlueprint, setShowBlueprint] = useState(false);
+
   if (!open) {
     return (
       <button
@@ -131,6 +134,23 @@ export function Sidebar({
           <div className="demo-meta" style={{ textAlign: 'center', marginTop: 2 }}>
             Palette: <strong>{world.palette.name}</strong>
           </div>
+          {world.blueprint && (
+            <>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ justifyContent: 'center', marginTop: 4 }}
+                onClick={() => setShowBlueprint((s) => !s)}
+              >
+                <Code2 size={12} /> {showBlueprint ? 'Hide Gemini Output' : 'View Gemini Output'}
+              </button>
+              {showBlueprint && (
+                <pre className="json-preview">
+                  {JSON.stringify(world.blueprint, null, 2)}
+                </pre>
+              )}
+            </>
+          )}
         </div>
       )}
 

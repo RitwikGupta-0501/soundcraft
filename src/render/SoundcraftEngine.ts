@@ -47,6 +47,8 @@ export class SoundcraftEngine {
   private currentSkyColor = new THREE.Color('#182436');
   private lightningFlash = 0;
   private lastLightningTime = 0;
+  private boltLine: THREE.Line | null = null;
+  private boltLight: THREE.PointLight | null = null;
   private activeWeather: WeatherType = 'clear';
   private activeWeatherLabel = 'clear';
   private landmarkBeacons: Array<{
@@ -286,6 +288,8 @@ export class SoundcraftEngine {
     }
     this.waterMaterial = null;
     this.heroVisual = null;
+    this.boltLine = null;
+    this.boltLight = null;
     this.landmarkBeacons = [];
     this.regionAnchors = [];
     this.weatherPoints = null;
@@ -684,6 +688,71 @@ export class SoundcraftEngine {
     );
   }
 
+  private spawnLightningBolt(): void {
+    if (!this.currentWorld) return;
+    // Remove previous bolt if still mounted
+    if (this.boltLine) {
+      this.worldGroup.remove(this.boltLine);
+      this.boltLine.geometry.dispose();
+      (this.boltLine.material as THREE.Material).dispose();
+      this.boltLine = null;
+    }
+    if (this.boltLight) {
+      this.worldGroup.remove(this.boltLight);
+      this.boltLight = null;
+    }
+
+    // Strike a real high landmark, hero, or random point on the terrain
+    const yScale = this.currentWorld.elevationScale * 2.5;
+    let tx = (Math.random() - 0.5) * WORLD_SIZE * 0.65;
+    let tz = (Math.random() - 0.5) * WORLD_SIZE * 0.65;
+    let ty = 1.0;
+
+    if (this.currentWorld.hero && Math.random() < 0.45) {
+      tx = this.currentWorld.hero.x * WORLD_SIZE;
+      tz = this.currentWorld.hero.z * WORLD_SIZE;
+      ty = Math.max(0.2, (this.currentWorld.hero.height - this.currentWorld.seaLevel) * yScale);
+    } else if (this.currentWorld.landmarks.length > 0) {
+      const lm =
+        this.currentWorld.landmarks[
+          Math.floor(Math.random() * this.currentWorld.landmarks.length)
+        ];
+      tx = lm.x * WORLD_SIZE;
+      tz = lm.z * WORLD_SIZE;
+      ty = Math.max(0.2, (lm.height - this.currentWorld.seaLevel) * yScale);
+    }
+
+    const skyY = 12.5;
+    const segments = 9;
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= segments; i++) {
+      const f = i / segments;
+      const jitter = i === 0 || i === segments ? 0 : (1 - Math.abs(f - 0.5)) * 1.15;
+      pts.push(
+        new THREE.Vector3(
+          tx + (Math.random() - 0.5) * jitter,
+          skyY * (1 - f) + ty * f,
+          tz + (Math.random() - 0.5) * jitter
+        )
+      );
+    }
+
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = new THREE.LineBasicMaterial({
+      color: '#e0f2fe',
+      transparent: true,
+      opacity: 1,
+    });
+    const line = new THREE.Line(geo, mat);
+    this.boltLine = line;
+    this.worldGroup.add(line);
+
+    const flashLight = new THREE.PointLight('#bae6fd', 18, 16);
+    flashLight.position.set(tx, ty + 0.8, tz);
+    this.boltLight = flashLight;
+    this.worldGroup.add(flashLight);
+  }
+
   private applyWeatherVisuals(weather: WeatherType): void {
     if (!this.weatherPoints || !this.currentWorld) return;
     const mat = this.weatherPoints.material as THREE.PointsMaterial;
@@ -846,7 +915,7 @@ export class SoundcraftEngine {
 
     this.clockTime += dt * (1 + (audio.playing ? sectionIntensity * 0.95 : 0));
 
-    // Beat-synced lightning flashes during intense storm/volcanic sections
+    // Beat-synced lightning strike (3D bolt + sky flash + ground light)
     if (
       audio.playing &&
       this.currentWorld &&
@@ -857,8 +926,28 @@ export class SoundcraftEngine {
     ) {
       this.lightningFlash = 0.85;
       this.lastLightningTime = now;
+      this.spawnLightningBolt();
     }
     this.lightningFlash = Math.max(0, this.lightningFlash - dt * 3.8);
+
+    // Fade out active 3D lightning bolt & impact flash
+    if (this.boltLine) {
+      const mat = this.boltLine.material as THREE.LineBasicMaterial;
+      mat.opacity = Math.max(0, this.lightningFlash * 1.35);
+      if (this.lightningFlash <= 0.02) {
+        this.worldGroup.remove(this.boltLine);
+        this.boltLine.geometry.dispose();
+        mat.dispose();
+        this.boltLine = null;
+      }
+    }
+    if (this.boltLight) {
+      this.boltLight.intensity = Math.max(0, this.lightningFlash * 22);
+      if (this.lightningFlash <= 0.02) {
+        this.worldGroup.remove(this.boltLight);
+        this.boltLight = null;
+      }
+    }
 
     // Only darken the sky dynamically during storm/rain/ember weather (keep bright worlds bright!)
     const isDarkWeather =

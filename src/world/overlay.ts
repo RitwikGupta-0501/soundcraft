@@ -341,6 +341,7 @@ export function applyOverlay(
     worldSubtitle,
     themes,
     usedGemini: Boolean(blueprint),
+    blueprint,
     landmarks,
     hero,
     regions,
