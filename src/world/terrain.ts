@@ -91,35 +91,37 @@ export function generateTerrain(dna: AudioDNA, resolution = 144): TerrainField {
   normalizeField(eroArr);
   normalizeField(pvArr);
 
-  // Song-tuned spline curves (dramatic contrast between flat plains and sheer peaks!)
-  const contBias = (dna.energy - 0.5) * 0.16;
+  // Song-tuned spline curves: wide beaches & flat plains contrasted with focused mountain belts
+  const contBias = (dna.energy - 0.5) * 0.14;
   const contSpline: ReadonlyArray<[number, number]> = [
-    [0.0, 0.04],
-    [0.24 - contBias, 0.16],  // deep ocean basin
-    [0.34 - contBias, 0.33],  // shallow coastal shelf
-    [0.42 - contBias, 0.39],  // beach / flat lowland
-    [0.62, 0.48],             // broad inland plains
-    [0.78, 0.72],             // steep continental ramp
-    [1.0, 0.88],              // high plateau interior
+    [0.0, 0.05],
+    [0.24 - contBias, 0.18],  // deep ocean basin
+    [0.34 - contBias, 0.32],  // shallow coastal shelf
+    [0.42 - contBias, 0.36],  // wide sandy beach!
+    [0.54 - contBias, 0.41],  // broad flat coastal plain
+    [0.68, 0.47],             // gentle inland meadow/forest plains
+    [0.82, 0.68],             // continental foothills
+    [1.0, 0.86],              // high interior ridge
   ];
 
-  // Erosion multiplier: low erosion = towering mountains, high erosion = serene plains
-  const sharpBoost = 0.7 + dna.grit * 0.55 + dna.arousal * 0.3;
+  // Erosion multiplier: HIGH erosion (> 0.45) stays genuinely flat plains;
+  // LOW erosion (< 0.32) builds towering dramatic mountain chains!
+  const sharpBoost = 0.72 + dna.grit * 0.52 + dna.arousal * 0.25;
   const erosionSpline: ReadonlyArray<[number, number]> = [
-    [0.0, 1.35 * sharpBoost],
-    [0.25, 1.05 * sharpBoost],
-    [0.52, 0.62],
-    [0.78, 0.28],
-    [1.0, 0.14],
+    [0.0, 1.25 * sharpBoost],
+    [0.22, 0.85 * sharpBoost],
+    [0.38, 0.35],
+    [0.6, 0.12],
+    [1.0, 0.04],
   ];
 
-  // Peaks & Valleys offset: carves gorges at low values, lifts mountain spines at high values
+  // Peaks & Valleys offset: calmer troughs, tall peaks only where erosion allows
   const pvSpline: ReadonlyArray<[number, number]> = [
-    [0.0, -0.18],  // carved river gorge / strait
-    [0.22, -0.06],
-    [0.48, 0.0],
-    [0.72, 0.18],
-    [1.0, 0.42],   // dramatic jagged peak
+    [0.0, -0.11],  // gentle valley / gorge
+    [0.32, -0.02],
+    [0.56, 0.0],   // quiet plain band
+    [0.78, 0.16],
+    [1.0, 0.4],    // dramatic mountain spine
   ];
 
   const heights = new Float32Array(resolution * resolution);
@@ -131,8 +133,8 @@ export function generateTerrain(dna: AudioDNA, resolution = 144): TerrainField {
     const eMult = evalSpline(eroArr[i], erosionSpline);
     const pv = evalSpline(pvArr[i], pvSpline);
 
-    // Only apply dramatic PV relief strongly on land so ocean beds stay clean
-    const landMask = Math.max(0, Math.min(1, (c - 0.28) / 0.22));
+    // Keep coastal shelves & beaches gentle before ramping into inland peaks
+    const landMask = Math.max(0, Math.min(1, (c - 0.37) / 0.24));
     const h = Math.max(0, Math.min(1, c + pv * eMult * landMask));
     heights[i] = h;
   }

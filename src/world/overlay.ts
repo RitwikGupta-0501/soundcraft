@@ -46,7 +46,7 @@ function classifyWhittakerBiome(
 ): number {
   if (h < seaLevel - 0.085) return BIOME_INDEX.deep_water;
   if (h < seaLevel) return BIOME_INDEX.shallow_water;
-  if (h < seaLevel + 0.04) return BIOME_INDEX.sand;
+  if (h < seaLevel + 0.058) return BIOME_INDEX.sand;
 
   if (h > 0.78) return volcanicPeaks ? BIOME_INDEX.volcanic : BIOME_INDEX.snow;
   if (h > 0.63) return volcanicPeaks && moisture < 0.56 ? BIOME_INDEX.volcanic : BIOME_INDEX.rock;
