@@ -160,6 +160,12 @@ export interface WorldBlueprint {
     forestDensity?: number;
     volcanicPeaks?: boolean;
   };
+  /** Preview-only hint when a 30s snippet clearly misrepresents a known full song */
+  terrainHint?: {
+    energy?: number;
+    arousal?: number;
+    grit?: number;
+  };
   regionNames: string[];
   landmarks: LandmarkDirective[];
 }

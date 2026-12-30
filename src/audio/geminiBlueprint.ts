@@ -178,7 +178,8 @@ Energy: ${dna.energy.toFixed(2)} | Valence: ${dna.valence.toFixed(2)} | Arousal:
 Brightness: ${dna.brightness.toFixed(2)} | Grit: ${dna.grit.toFixed(2)} | Groove: ${dna.danceability.toFixed(2)}
 Energy arc (time:energy): ${energyArc}
 
-${input.isPreview ? `\nNOTE: The audio features above were measured from a 30-second preview clip, which may miss the full song's true energy, tempo, or arc. If you genuinely recognize this song, blend your knowledge of the full track's genre, pace, and emotional arc with the measured stats. If you are NOT certain which song this is, do NOT guess or assume from the title — rely strictly on the measured audio stats and provided lyrics.` : ''}
+${input.isPreview ? `\nNOTE: The audio features above were measured from a 30-second preview clip, which may miss the full song's true energy, tempo, or arc. If you genuinely recognize this song, blend your knowledge of the full track's genre, pace, and emotional arc with the measured stats. If you are NOT certain which song this is, do NOT guess or assume from the title — rely strictly on the measured audio stats and provided lyrics.
+If you genuinely recognize this song AND the 30s snippet clearly misrepresents the full song's intensity (e.g., an acoustic interlude of a metal track), you may also include an optional "terrainHint": { "energy": 0..1, "arousal": 0..1, "grit": 0..1 } to reflect the full song's true drive. Otherwise omit "terrainHint".` : ''}
 
 LYRICS
 ${input.lyrics.trim() ? input.lyrics.slice(0, 2200) : '(No lyrics available — dream up the world from the title, artist vibe, and sound alone.)'}
@@ -319,6 +320,16 @@ Respond ONLY with a single valid JSON object:
       weatherTimeline.sort((a, b) => a.startSec - b.startSec);
     }
 
+    const rawHint = (parsed.terrainHint ?? null) as Record<string, unknown> | null;
+    const terrainHint =
+      input.isPreview && rawHint && typeof rawHint === 'object'
+        ? {
+            energy: clamp(rawHint.energy, 0, 1),
+            arousal: clamp(rawHint.arousal, 0, 1),
+            grit: clamp(rawHint.grit, 0, 1),
+          }
+        : undefined;
+
     const blueprint: WorldBlueprint = {
       worldTitle: String(parsed.worldTitle || `${dna.trackTitle} Isle`),
       worldSubtitle: String(parsed.worldSubtitle || 'Art-directed by Gemini'),
@@ -335,6 +346,7 @@ Respond ONLY with a single valid JSON object:
         forestDensity: clamp(rawOverlay.forestDensity, 0.1, 0.95),
         volcanicPeaks: typeof rawOverlay.volcanicPeaks === 'boolean' ? rawOverlay.volcanicPeaks : undefined,
       },
+      terrainHint,
       regionNames: Array.isArray(parsed.regionNames)
         ? parsed.regionNames.map(String).slice(0, 3)
         : ['Coastal Reach', 'Central Highlands', 'Summit Ridge'],

@@ -88,7 +88,21 @@ export function useSongAnalysis({
         isPreview,
       });
       if (res.blueprint) {
-        const nextWorld = applyOverlay(terrain, dna, res.blueprint);
+        let nextTerrain = terrain;
+        let nextDna = dna;
+        const hint = res.blueprint.terrainHint;
+        if (isPreview && hint && (hint.energy !== undefined || hint.arousal !== undefined || hint.grit !== undefined)) {
+          nextDna = {
+            ...dna,
+            energy: hint.energy ?? dna.energy,
+            arousal: hint.arousal ?? dna.arousal,
+            grit: hint.grit ?? dna.grit,
+          };
+          nextTerrain = generateTerrain(nextDna);
+          dnaRef.current = nextDna;
+          terrainRef.current = nextTerrain;
+        }
+        const nextWorld = applyOverlay(nextTerrain, nextDna, res.blueprint);
         setCurrentWorld(nextWorld);
         onWorldReady(nextWorld);
         setGeminiStatus('done');
