@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
+import { DebugGallery } from './components/DebugGallery';
 import { LandmarkPins } from './components/LandmarkPins';
 import { MapOverlays } from './components/MapOverlays';
 import { PlayerBar } from './components/PlayerBar';
@@ -11,6 +12,18 @@ import { ProjectedLandmark, ProjectedRegion, SoundcraftEngine } from './render/S
 import { QualityMode, ViewMode, WorldMap } from './types';
 
 export function App() {
+  const isDebugGallery =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('debug') === 'gallery';
+
+  if (isDebugGallery) {
+    return <DebugGallery />;
+  }
+
+  return <SoundcraftMain />;
+}
+
+function SoundcraftMain() {
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<SoundcraftEngine | null>(null);
 
