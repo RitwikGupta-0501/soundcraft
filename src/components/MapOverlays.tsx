@@ -1,5 +1,4 @@
 import { ProjectedLabel } from '../render/SoundcraftEngine';
-import { formatSec } from '../utils/format';
 
 interface MapOverlaysProps {
   labels: ProjectedLabel[];
@@ -8,32 +7,12 @@ interface MapOverlaysProps {
   onSeek: (timeSec: number) => void;
 }
 
-export function MapOverlays({ labels, azimuthRad, hasWorld, onSeek }: MapOverlaysProps) {
+export function MapOverlays({ azimuthRad, hasWorld }: MapOverlaysProps) {
   if (!hasWorld) return null;
   const deg = (azimuthRad * 180) / Math.PI;
 
   return (
     <>
-      <div className="landmark-layer">
-        {labels.map((l) => {
-          if (!l.visible || l.kind === 'region') return null;
-          return (
-            <button
-              key={l.id}
-              type="button"
-              className="landmark-pin"
-              style={{ left: l.x, top: l.y }}
-              onClick={() => l.time !== undefined && onSeek(l.time)}
-              title={l.time !== undefined ? `Jump to ${formatSec(l.time)}` : undefined}
-            >
-              <span className="landmark-dot" />
-              <span>{l.text}</span>
-              {l.time !== undefined && <span className="landmark-time">{formatSec(l.time)}</span>}
-            </button>
-          );
-        })}
-      </div>
-
       <div className="carto-corner">
         <div className="compass-rose" title="Camera Heading">
           <svg
