@@ -172,17 +172,61 @@ export function buildWorldFromSpec(
     };
   });
 
-  // Pass 1: Domain-warped Gaussian softmax blending
-  const h = new Float32Array(resolution * resolution);
-  const dArr = new Float32Array(regions.length);
-  const wArr = new Float32Array(regions.length);
+  // Pass 1: Precompute domain-warped fBm + ridged noise fields and normalize to [0..1]
+  // (Prevents 5-octave averaging from squashing relief into [-0.25, 0.25].)
+  const totalCells = resolution * resolution;
+  const fbmField = new Float32Array(totalCells);
+  const ridgeField = new Float32Array(totalCells);
+  const warpXField = new Float32Array(totalCells);
+  const warpYField = new Float32Array(totalCells);
+
+  let fbmMin = Infinity;
+  let fbmMax = -Infinity;
+  let ridgeMin = Infinity;
+  let ridgeMax = -Infinity;
 
   for (let j = 0; j < resolution; j++) {
     const y = (2 * j) / (resolution - 1) - 1;
     for (let i = 0; i < resolution; i++) {
       const x = (2 * i) / (resolution - 1) - 1;
-      const wx = x + 0.12 * fractal(x + 5.2, y + 1.3, false);
-      const wy = y + 0.12 * fractal(x - 3.7, y + 8.1, false);
+      const idx = j * resolution + i;
+      const wx = x + 0.16 * fractal(x + 5.2, y + 1.3, false);
+      const wy = y + 0.16 * fractal(x - 3.7, y + 8.1, false);
+      warpXField[idx] = wx;
+      warpYField[idx] = wy;
+
+      const fVal = fractal(wx * 1.15, wy * 1.15, false);
+      const rVal = fractal(wx * 1.35 + 3.1, wy * 1.35 - 2.4, true);
+      fbmField[idx] = fVal;
+      ridgeField[idx] = rVal;
+      if (fVal < fbmMin) fbmMin = fVal;
+      if (fVal > fbmMax) fbmMax = fVal;
+      if (rVal < ridgeMin) ridgeMin = rVal;
+      if (rVal > ridgeMax) ridgeMax = rVal;
+    }
+  }
+
+  const fbmSpan = Math.max(1e-6, fbmMax - fbmMin);
+  const ridgeSpan = Math.max(1e-6, ridgeMax - ridgeMin);
+  for (let k = 0; k < totalCells; k++) {
+    fbmField[k] = (fbmField[k] - fbmMin) / fbmSpan;
+    const rn = (ridgeField[k] - ridgeMin) / ridgeSpan;
+    // Folded sharp ridge curve so mountain spines soar dramatically above valleys
+    ridgeField[k] = rn * rn;
+  }
+
+  // Pass 2: Domain-warped Gaussian softmax blending + sculptural relief
+  const h = new Float32Array(totalCells);
+  const dArr = new Float32Array(regions.length);
+  const wArr = new Float32Array(regions.length);
+
+  for (let j = 0; j < resolution; j++) {
+    for (let i = 0; i < resolution; i++) {
+      const idx = j * resolution + i;
+      const wx = warpXField[idx];
+      const wy = warpYField[idx];
+      const x = (2 * i) / (resolution - 1) - 1;
+      const y = (2 * j) / (resolution - 1) - 1;
 
       let dMin = Infinity;
       for (let k = 0; k < regions.length; k++) {
@@ -196,6 +240,7 @@ export function buildWorldFromSpec(
       let base = 0;
       let amp = 0;
       let ridge = 0;
+      let regE = 0;
       let plateauW = 0;
       let canyonW = 0;
       let lakeW = 0;
@@ -209,6 +254,7 @@ export function buildWorldFromSpec(
         base += w * reg.base;
         amp += w * reg.amp;
         ridge += w * reg.ridge;
+        regE += w * reg.E;
         if (reg.landform === 'plateau') plateauW += w;
         if (reg.landform === 'canyon') canyonW += w;
         if (reg.landform === 'islands') islandW += w;
@@ -216,10 +262,29 @@ export function buildWorldFromSpec(
       }
 
       const lam = ridge / W;
-      const fbmVal = fractal(x, y, false);
-      const ridgeVal = fractal(x, y, true);
-      const shape = (1 - lam) * fbmVal + lam * ridgeVal;
-      let elev = base / W + (amp / W) * shape;
+      const avgE = regE / W;
+      // Centered fBm [-0.5..0.5] + bold positive mountain spine [0..1]
+      const fbmVal = fbmField[idx] - 0.5;
+      const ridgeVal = ridgeField[idx];
+      const shape = (1 - lam * 0.65) * (fbmVal * 1.15) + (0.28 + lam * 0.72) * (ridgeVal * 1.25 - 0.18);
+
+      // Organic massif lift on high-energy / mountain regions (domain-warped, never circular)
+      let massifLift = 0;
+      for (let k = 0; k < regions.length; k++) {
+        const reg = regions[k];
+        if (reg.landform === 'peaks' || reg.landform === 'hills' || reg.E > 0.55) {
+          const dist = Math.hypot(wx - reg.x, wy - reg.y);
+          const rad = reg.sigma * 0.92;
+          if (dist < rad) {
+            const t = 1 - dist / rad;
+            const smooth = t * t * (3 - 2 * t);
+            const strength = (0.14 + 0.24 * reg.E) * (reg.landform === 'peaks' ? 1.25 : reg.landform === 'hills' ? 0.75 : 0.6);
+            massifLift = Math.max(massifLift, smooth * strength * (0.45 + 0.55 * ridgeVal));
+          }
+        }
+      }
+
+      let elev = base / W + (amp / W) * (1.25 + avgE * 0.65) * shape + massifLift;
 
       // Special landform modifiers blended by region weight
       if (plateauW > 0.01) {
@@ -229,10 +294,10 @@ export function buildWorldFromSpec(
       }
       if (canyonW > 0.01) {
         const ch = 1 - Math.min(1, Math.abs(fbmVal) / 0.14);
-        elev -= ch * 0.14 * (canyonW / W);
+        elev -= ch * 0.18 * (canyonW / W);
       }
       if (islandW > 0.01) {
-        elev -= 0.08 * (islandW / W);
+        elev -= 0.1 * (islandW / W);
       }
       if (lakeW > 0.01) {
         const nearestLake = regions.reduce((best, r) => {
@@ -240,12 +305,12 @@ export function buildWorldFromSpec(
           const d = Math.hypot(x - r.x, y - r.y);
           return d < best ? d : best;
         }, 99);
-        if (nearestLake < 0.22) {
-          elev -= (1 - nearestLake / 0.22) * 0.16 * (lakeW / W);
+        if (nearestLake < 0.24) {
+          elev -= (1 - nearestLake / 0.24) * 0.2 * (lakeW / W);
         }
       }
 
-      h[j * resolution + i] = elev;
+      h[idx] = elev;
     }
   }
 
