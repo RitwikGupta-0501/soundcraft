@@ -9,7 +9,6 @@ import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { useSongAnalysis } from './hooks/useSongAnalysis';
-import { useTabCapture } from './hooks/useTabCapture';
 import { ProjectedLandmark, ProjectedRegion, SoundcraftEngine } from './render/SoundcraftEngine';
 import { QualityMode, ViewMode, WorldMap } from './types';
 
@@ -48,13 +47,6 @@ function SoundcraftMain() {
     onWorldReady: handleWorldReady,
     onBufferReady: player.setBuffer,
     decodeAudioFile: player.decodeAudioFile,
-  });
-
-  const tabCapture = useTabCapture({
-    decodeArrayBuffer: player.decodeArrayBuffer,
-    onCaptured: async (buf, suggestedTitle) => {
-      await analysis.loadAudioBuffer(buf, suggestedTitle, '');
-    },
   });
 
   const handleSelectSearchResult = useCallback(
@@ -188,15 +180,9 @@ function SoundcraftMain() {
         geminiConfig={analysis.geminiConfig}
         geminiStatus={analysis.geminiStatus}
         geminiError={analysis.geminiError}
-        captureState={tabCapture.state}
-        captureElapsed={tabCapture.elapsedSec}
-        captureMax={tabCapture.maxSeconds}
-        captureError={tabCapture.error}
         onToggleOpen={setShowSidebar}
         onUploadFile={(file) => void analysis.uploadFile(file)}
         onSelectSearchResult={(song) => void handleSelectSearchResult(song)}
-        onStartCapture={() => void tabCapture.startCapture()}
-        onStopCapture={tabCapture.stopCapture}
         onArtistChange={analysis.setArtist}
         onTrackTitleChange={analysis.setTrackTitle}
         onLyricsChange={analysis.setLyrics}

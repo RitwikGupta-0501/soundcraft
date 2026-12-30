@@ -1,7 +1,6 @@
-import { useState } from 'react';
-import { Code2, Radio, Search, Sparkles, Square, Upload, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Code2, Search, Sparkles, Upload, X } from 'lucide-react';
 import { SongSearchResult, searchSongsITunes } from '../audio/itunes';
-import { CaptureState } from '../hooks/useTabCapture';
 import { GeminiConfig, GeminiStatus, LyricsLookupStatus, WorldMap } from '../types';
 import { StatBox } from './ui/StatBox';
 import { TagList } from './ui/TagList';
@@ -16,15 +15,9 @@ interface SidebarProps {
   geminiConfig: GeminiConfig;
   geminiStatus: GeminiStatus;
   geminiError: string;
-  captureState: CaptureState;
-  captureElapsed: number;
-  captureMax: number;
-  captureError: string;
   onToggleOpen: (open: boolean) => void;
   onUploadFile: (file: File) => void;
   onSelectSearchResult: (song: SongSearchResult) => void;
-  onStartCapture: () => void;
-  onStopCapture: () => void;
   onArtistChange: (v: string) => void;
   onTrackTitleChange: (v: string) => void;
   onLyricsChange: (v: string) => void;
@@ -51,15 +44,9 @@ export function Sidebar({
   geminiConfig,
   geminiStatus,
   geminiError,
-  captureState,
-  captureElapsed,
-  captureMax,
-  captureError,
   onToggleOpen,
   onUploadFile,
   onSelectSearchResult,
-  onStartCapture,
-  onStopCapture,
   onArtistChange,
   onTrackTitleChange,
   onLyricsChange,
@@ -72,18 +59,39 @@ export function Sidebar({
   const [searchResults, setSearchResults] = useState<SongSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
 
-  const runSearch = async () => {
-    if (!searchQuery.trim()) return;
-    setSearching(true);
-    try {
-      const items = await searchSongsITunes(searchQuery);
-      setSearchResults(items);
-    } catch {
+  // Debounced live typeahead search with AbortController (prevents race conditions)
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
       setSearchResults([]);
-    } finally {
       setSearching(false);
+      return;
     }
-  };
+
+    const controller = new AbortController();
+    setSearching(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const items = await searchSongsITunes(q, 6, controller.signal);
+        if (!controller.signal.aborted) {
+          setSearchResults(items);
+        }
+      } catch (err) {
+        if ((err as Error)?.name !== 'AbortError') {
+          setSearchResults([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setSearching(false);
+        }
+      }
+    }, 280);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery]);
 
   if (!open) {
     return (
@@ -116,31 +124,49 @@ export function Sidebar({
           </button>
         </div>
 
-        {/* Instant Song Search (iTunes 30s preview + full LRCLIB lyrics) */}
-        <div style={{ display: 'flex', gap: 5 }}>
+        {/* Live debounced Song Search (iTunes 30s preview + full LRCLIB lyrics) */}
+        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+          <Search
+            size={12}
+            color="#9aa7b8"
+            style={{ position: 'absolute', left: 9, pointerEvents: 'none' }}
+          />
           <input
             className="text-input"
-            placeholder="Search song (30s preview)..."
+            style={{ paddingLeft: 28, paddingRight: searchQuery ? 26 : 9 }}
+            placeholder="Search any song..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void runSearch();
-            }}
           />
-          <button
-            type="button"
-            className="icon-btn"
-            style={{ padding: '0 10px' }}
-            disabled={searching}
-            onClick={() => void runSearch()}
-            title="Search iTunes"
-          >
-            <Search size={12} />
-          </button>
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setSearchResults([]);
+              }}
+              style={{
+                position: 'absolute',
+                right: 7,
+                background: 'none',
+                border: 'none',
+                color: '#9aa7b8',
+                cursor: 'pointer',
+                padding: 2,
+              }}
+              title="Clear search"
+            >
+              <X size={12} />
+            </button>
+          )}
         </div>
 
+        {searching && (
+          <div className="demo-meta" style={{ textAlign: 'center' }}>Searching...</div>
+        )}
+
         {searchResults.length > 0 && (
-          <div className="demo-list" style={{ maxHeight: 168, overflowY: 'auto' }}>
+          <div className="demo-list" style={{ maxHeight: 190, overflowY: 'auto' }}>
             {searchResults.map((song) => (
               <button
                 key={song.id}
@@ -149,6 +175,7 @@ export function Sidebar({
                 style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px' }}
                 onClick={() => {
                   onSelectSearchResult(song);
+                  setSearchQuery('');
                   setSearchResults([]);
                 }}
               >
@@ -171,33 +198,6 @@ export function Sidebar({
                 </div>
               </button>
             ))}
-          </div>
-        )}
-
-        {/* Live Tab Audio Capture (YouTube/Spotify/etc. in another tab) */}
-        {captureState === 'recording' ? (
-          <button
-            type="button"
-            className="icon-btn active"
-            style={{ justifyContent: 'center', borderColor: '#f43f5e', color: '#fecdd3' }}
-            onClick={onStopCapture}
-          >
-            <Square size={11} /> Stop &amp; Build ({captureElapsed}s / {captureMax}s)
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="icon-btn"
-            style={{ justifyContent: 'center' }}
-            disabled={captureState === 'decoding'}
-            onClick={onStartCapture}
-          >
-            <Radio size={12} /> {captureState === 'decoding' ? 'Decoding tab audio...' : 'Listen to Browser Tab'}
-          </button>
-        )}
-        {captureError && (
-          <div className="demo-meta" style={{ color: '#fca5a5', textAlign: 'center' }}>
-            {captureError}
           </div>
         )}
 
