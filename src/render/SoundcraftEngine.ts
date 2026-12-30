@@ -51,6 +51,17 @@ export class SoundcraftEngine {
   private boltLight: THREE.PointLight | null = null;
   private activeWeather: WeatherType = 'clear';
   private activeWeatherLabel = 'clear';
+  private targetParticleColor = new THREE.Color('#fff4de');
+  private currParticleColor = new THREE.Color('#fff4de');
+  private targetParticleSize = 2.6;
+  private currParticleSize = 2.6;
+  private targetParticleOpacity = 0.3;
+  private currParticleOpacity = 0.3;
+  private targetWeatherSpeed = 0.7;
+  private currWeatherSpeed = 0.7;
+  private targetWindX = 0.25;
+  private currWindX = 0.25;
+  private currStorminess = 0;
   private landmarkBeacons: Array<{
     group: THREE.Group;
     ring: THREE.Mesh;
@@ -369,6 +380,7 @@ export class SoundcraftEngine {
       roughness: 0.88,
       metalness: 0.04,
       flatShading: true,
+      side: THREE.DoubleSide,
     });
     const terrainMesh = new THREE.Mesh(geo, terrainMat);
     terrainMesh.receiveShadow = true;
@@ -571,6 +583,7 @@ export class SoundcraftEngine {
       roughness: 0.94,
       metalness: 0.04,
       flatShading: true,
+      side: THREE.DoubleSide,
     });
     const wallMesh = new THREE.Mesh(wallGeo, wallMat);
     wallMesh.receiveShadow = true;
@@ -579,7 +592,7 @@ export class SoundcraftEngine {
     // Bottom bedrock cap
     const baseGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE);
     baseGeo.rotateX(Math.PI / 2);
-    const baseMat = new THREE.MeshStandardMaterial({ color: deepEarth, roughness: 1 });
+    const baseMat = new THREE.MeshStandardMaterial({ color: deepEarth, roughness: 1, side: THREE.DoubleSide });
     const baseMesh = new THREE.Mesh(baseGeo, baseMat);
     baseMesh.position.y = CUBE_BASE_Y;
     this.worldGroup.add(baseMesh);
@@ -753,9 +766,8 @@ export class SoundcraftEngine {
     this.worldGroup.add(flashLight);
   }
 
-  private applyWeatherVisuals(weather: WeatherType): void {
-    if (!this.weatherPoints || !this.currentWorld) return;
-    const mat = this.weatherPoints.material as THREE.PointsMaterial;
+  private applyWeatherVisuals(weather: WeatherType, instant = false): void {
+    if (!this.currentWorld) return;
     const color =
       weather === 'embers'
         ? '#ff9447'
@@ -774,10 +786,25 @@ export class SoundcraftEngine {
         : weather === 'storm' || weather === 'rain'
         ? 3.2
         : 2.6;
-    mat.color.set(color);
-    mat.size = size;
-    mat.opacity = weather === 'clear' ? 0.3 : weather === 'mist' ? 0.38 : 0.78;
-    mat.needsUpdate = true;
+    const opacity = weather === 'clear' ? 0.3 : weather === 'mist' ? 0.38 : 0.78;
+    const speed =
+      weather === 'storm' ? 5.2 : weather === 'rain' ? 3.8 : weather === 'embers' ? -1.1 : 0.7;
+    const wind =
+      weather === 'storm' ? 2.1 : weather === 'rain' ? 1.25 : weather === 'embers' ? 0.4 : 0.25;
+
+    this.targetParticleColor.set(color);
+    this.targetParticleSize = size;
+    this.targetParticleOpacity = opacity;
+    this.targetWeatherSpeed = speed;
+    this.targetWindX = wind;
+
+    if (instant) {
+      this.currParticleColor.copy(this.targetParticleColor);
+      this.currParticleSize = size;
+      this.currParticleOpacity = opacity;
+      this.currWeatherSpeed = speed;
+      this.currWindX = wind;
+    }
   }
 
   private buildWeather(world: WorldMap): void {
@@ -826,6 +853,7 @@ export class SoundcraftEngine {
     this.weatherPoints = new THREE.Points(geo, mat);
     this.weatherVelocities = velocities;
     this.worldGroup.add(this.weatherPoints);
+    this.applyWeatherVisuals(world.weather, true);
   }
 
   private updateCameraTransform(): void {
@@ -949,16 +977,31 @@ export class SoundcraftEngine {
       }
     }
 
-    // Only darken the sky dynamically during storm/rain/ember weather (keep bright worlds bright!)
+    // Smoothly crossfade weather visuals over ~2.5-3.5s (no jarring snaps!)
+    const weatherLerp = Math.min(1, dt * 0.85);
+    this.currParticleColor.lerp(this.targetParticleColor, weatherLerp);
+    this.currParticleSize += (this.targetParticleSize - this.currParticleSize) * weatherLerp;
+    this.currParticleOpacity += (this.targetParticleOpacity - this.currParticleOpacity) * weatherLerp;
+    this.currWeatherSpeed += (this.targetWeatherSpeed - this.currWeatherSpeed) * weatherLerp;
+    this.currWindX += (this.targetWindX - this.currWindX) * weatherLerp;
+    if (this.weatherPoints) {
+      const wMat = this.weatherPoints.material as THREE.PointsMaterial;
+      wMat.color.copy(this.currParticleColor);
+      wMat.size = this.currParticleSize;
+      wMat.opacity = this.currParticleOpacity;
+    }
+
+    // Only darken the sky dynamically during storm/rain/ember weather (smoothly!)
     const isDarkWeather =
       this.activeWeather === 'storm' ||
       this.activeWeather === 'rain' ||
       this.activeWeather === 'embers';
-    const storminess =
+    const targetStorminess =
       audio.playing && isDarkWeather
         ? Math.max(0, Math.min(1, (sectionIntensity - 0.42) * 0.85))
         : 0;
-    this.currentSkyColor.copy(this.baseSkyColor).lerp(this.stormSkyColor, storminess * 0.42);
+    this.currStorminess += (targetStorminess - this.currStorminess) * Math.min(1, dt * 0.7);
+    this.currentSkyColor.copy(this.baseSkyColor).lerp(this.stormSkyColor, this.currStorminess * 0.42);
     if (this.lightningFlash > 0.02) {
       this.currentSkyColor.lerp(this.scratchColor.set('#dbeafe'), this.lightningFlash * 0.55);
     }
@@ -966,9 +1009,9 @@ export class SoundcraftEngine {
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.copy(this.currentSkyColor);
       this.scene.fog.density =
-        this.viewMode === '2d' ? 0.0 : 0.002 + storminess * 0.004;
+        this.viewMode === '2d' ? 0.0 : 0.002 + this.currStorminess * 0.004;
     }
-    this.sunLight.intensity = 1.65 - storminess * 0.32 + this.lightningFlash * 2.4;
+    this.sunLight.intensity = 1.65 - this.currStorminess * 0.32 + this.lightningFlash * 2.4;
 
     // Animate hero centerpiece (volcano lava glow, floating crystal/orb)
     if (this.heroVisual && this.currentWorld?.hero) {
@@ -1018,20 +1061,15 @@ export class SoundcraftEngine {
     if (this.weatherPoints && this.weatherVelocities && this.currentWorld) {
       const attr = this.weatherPoints.geometry.attributes.position as THREE.BufferAttribute;
       const arr = attr.array as Float32Array;
-      const weather = this.activeWeather;
-      const baseSpeed =
-        weather === 'storm' ? 5.2 : weather === 'rain' ? 3.8 : weather === 'embers' ? -1.1 : 0.7;
-      const speedMult = baseSpeed * (0.65 + sectionIntensity * 0.95);
-      const windX = audio.playing ? (sectionIntensity - 0.3) * 1.4 : 0.25;
+      const speedMult = this.currWeatherSpeed * (0.65 + sectionIntensity * 0.75);
+      const windX = this.currWindX * (audio.playing ? 0.7 + sectionIntensity * 0.8 : 0.4);
       for (let i = 0; i < this.weatherVelocities.length; i++) {
         const v = this.weatherVelocities[i];
         arr[i * 3 + 1] -= dt * v * speedMult;
-        if (weather === 'mist' || weather === 'clear' || weather === 'storm' || weather === 'rain') {
-          arr[i * 3] += dt * v * windX;
-        }
+        arr[i * 3] += dt * v * windX;
         if (arr[i * 3 + 1] < 0.2) arr[i * 3 + 1] = 8.5;
         if (arr[i * 3 + 1] > 8.8) arr[i * 3 + 1] = 0.4;
-        if (arr[i * 3] > WORLD_SIZE * 0.7) arr[i * 3] = -WORLD_SIZE * 0.7;
+        if (arr[i * 3] > WORLD_SIZE * 0.55) arr[i * 3] = -WORLD_SIZE * 0.55;
       }
       attr.needsUpdate = true;
     }
