@@ -440,26 +440,77 @@ export class SoundcraftEngine {
     heightTex.needsUpdate = true;
     this.heightTexture = heightTex;
 
-    // 2. River ribbon
+    // 2. River / lava-fed flow hugging the MORPHED renderHeights (never pokes through volcano!)
     if (world.river.length > 3) {
-      const riverPts = world.river.map((pt) => {
-        const gx = Math.max(0, Math.min(res - 1, Math.round((pt.x + 0.5) * (res - 1))));
-        const gz = Math.max(0, Math.min(res - 1, Math.round((pt.z + 0.5) * (res - 1))));
-        const h = world.heights[gz * res + gx];
-        const y = Math.max(0.06, (h - world.seaLevel) * yScale + 0.14);
-        return new THREE.Vector3(pt.x * WORLD_SIZE, y, pt.z * WORLD_SIZE);
-      });
-      const curve = new THREE.CatmullRomCurve3(riverPts);
-      const tubeGeo = new THREE.TubeGeometry(curve, Math.max(18, riverPts.length * 3), 0.13, 6, false);
-      const riverMat = new THREE.MeshStandardMaterial({
-        color: '#67e8f9',
-        roughness: 0.18,
-        metalness: 0.15,
-        emissive: p.shallowWater,
-        emissiveIntensity: 0.35,
-      });
-      const riverMesh = new THREE.Mesh(tubeGeo, riverMat);
-      this.worldGroup.add(riverMesh);
+      const hasVolcano = world.hero?.kind === 'volcano';
+      const hx = world.hero?.x ?? 0;
+      const hz = world.hero?.z ?? 0;
+      const rimDist = 0.055; // inner caldera edge in normalized coords
+
+      let filtered = world.river;
+      if (hasVolcano) {
+        filtered = world.river.filter((pt) => Math.hypot(pt.x - hx, pt.z - hz) >= 0.1);
+        // Smoothly bridge from the outer caldera rim down toward the first outside river point
+        if (filtered.length >= 2) {
+          const first = filtered[0];
+          const dx = first.x - hx;
+          const dz = first.z - hz;
+          const len = Math.hypot(dx, dz) || 0.01;
+          const ux = dx / len;
+          const uz = dz / len;
+          const bridge: Array<{ x: number; z: number }> = [
+            { x: hx + ux * rimDist, z: hz + uz * rimDist },
+            { x: hx + ux * (rimDist + 0.025), z: hz + uz * (rimDist + 0.025) },
+          ];
+          filtered = [...bridge, ...filtered];
+        }
+      }
+
+      if (filtered.length > 3) {
+        const riverPts = filtered.map((pt) => {
+          const gx = Math.max(0, Math.min(res - 1, Math.round((pt.x + 0.5) * (res - 1))));
+          const gz = Math.max(0, Math.min(res - 1, Math.round((pt.z + 0.5) * (res - 1))));
+          const h = renderHeights[gz * res + gx];
+          const y = Math.max(0.05, (h - world.seaLevel) * yScale + 0.075);
+          return new THREE.Vector3(pt.x * WORLD_SIZE, y, pt.z * WORLD_SIZE);
+        });
+        const curve = new THREE.CatmullRomCurve3(riverPts);
+        const tubeGeo = new THREE.TubeGeometry(curve, Math.max(20, riverPts.length * 3), 0.1, 6, false);
+        // Slightly flatten vertically so it reads as a stream, not a round pipe
+        const tPos = tubeGeo.attributes.position as THREE.BufferAttribute;
+        const tCol = new Float32Array(tPos.count * 3);
+        const hotCol = new THREE.Color('#ff5a1f');
+        const coolCol = new THREE.Color('#67e8f9');
+        const cTmp = new THREE.Color();
+
+        for (let i = 0; i < tPos.count; i++) {
+          const vx = tPos.getX(i);
+          const vz = tPos.getZ(i);
+          const nx = vx / WORLD_SIZE;
+          const nz = vz / WORLD_SIZE;
+          if (hasVolcano) {
+            const d = Math.hypot(nx - hx, nz - hz);
+            const coolT = Math.max(0, Math.min(1, (d - 0.05) / 0.17));
+            cTmp.copy(hotCol).lerp(coolCol, coolT);
+          } else {
+            cTmp.copy(coolCol);
+          }
+          tCol[i * 3] = cTmp.r;
+          tCol[i * 3 + 1] = cTmp.g;
+          tCol[i * 3 + 2] = cTmp.b;
+        }
+        tubeGeo.setAttribute('color', new THREE.BufferAttribute(tCol, 3));
+
+        const riverMat = new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.22,
+          metalness: 0.12,
+          emissive: hasVolcano ? '#3b150a' : p.shallowWater,
+          emissiveIntensity: 0.35,
+        });
+        const riverMesh = new THREE.Mesh(tubeGeo, riverMat);
+        this.worldGroup.add(riverMesh);
+      }
     }
 
     // 3. GPU-Animated Water Plane BOUNDED cleanly to the diorama cube
