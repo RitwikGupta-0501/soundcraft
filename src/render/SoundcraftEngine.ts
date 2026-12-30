@@ -284,8 +284,18 @@ export class SoundcraftEngine {
     const { resolution: res, heights, waterLevel, palette, spec } = world;
 
     this.scene.background = new THREE.Color(palette.sky);
-    const fogDensity = this.viewMode === '2d' ? 0.0 : 0.002 + (1 - spec.global.B) * 0.0065;
+    const fogDensity = this.viewMode === '2d' ? 0.0 : 0.002 + (1 - spec.global.B) * 0.0055;
     this.scene.fog = new THREE.FogExp2(palette.fog, fogDensity);
+
+    // Keep the scene always clearly readable, with a subtle warm/cool vibe tint from the song
+    const avgW = world.regions.reduce((a, r) => a + r.W, 0) / Math.max(1, world.regions.length);
+    const coolSun = new THREE.Color('#dbeafe');
+    const warmSun = new THREE.Color('#fff3d6');
+    this.sunLight.color.copy(coolSun).lerp(warmSun, avgW);
+    this.sunLight.intensity = 1.45 + spec.global.B * 0.35;
+    this.ambientLight.color.copy(new THREE.Color(palette.sky)).lerp(new THREE.Color('#ffffff'), 0.55);
+    this.ambientLight.groundColor.copy(new THREE.Color(palette.strataDeep)).lerp(new THREE.Color('#64748b'), 0.45);
+    this.ambientLight.intensity = 0.92 + spec.global.B * 0.2;
 
     // 1. Terrain mesh with OKLCH vertex colors
     const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, res - 1, res - 1);
@@ -360,18 +370,18 @@ export class SoundcraftEngine {
       const sampled = this.pathCurve.getPoints(pts3.length * 2);
       const pathGeo = new THREE.BufferGeometry().setFromPoints(sampled);
       const pathMat = new THREE.LineDashedMaterial({
-        color: '#fef3c7',
+        color: palette.accent,
         dashSize: 0.35,
         gapSize: 0.2,
         transparent: true,
-        opacity: 0.86,
+        opacity: 0.9,
       });
       const line = new THREE.Line(pathGeo, pathMat);
       line.computeLineDistances();
       this.worldGroup.add(line);
 
       // Bridges over deep water
-      const bridgeMat = new THREE.MeshStandardMaterial({ color: '#7c5338', roughness: 0.9, flatShading: true });
+      const bridgeMat = new THREE.MeshStandardMaterial({ color: palette.strataTop, roughness: 0.9, flatShading: true });
       for (const br of world.bridges) {
         const bGeo = new THREE.BoxGeometry(Math.max(0.55, br.length * (WORLD_SIZE / 2)), 0.1, 0.36);
         const bm = new THREE.Mesh(bGeo, bridgeMat);
@@ -383,12 +393,12 @@ export class SoundcraftEngine {
 
       // Playback Traveller marker moving along the path synced to audio currentTime
       const tGeo = new THREE.OctahedronGeometry(0.24, 0);
-      const tMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+      const tMat = new THREE.MeshBasicMaterial({ color: palette.accent });
       this.traveller = new THREE.Mesh(tGeo, tMat);
       this.traveller.position.copy(pts3[0]);
       this.worldGroup.add(this.traveller);
 
-      this.travellerLight = new THREE.PointLight('#fde047', 6, 6, 1.3);
+      this.travellerLight = new THREE.PointLight(palette.accent, 6, 6, 1.3);
       this.traveller.add(this.travellerLight);
     }
 
@@ -441,11 +451,11 @@ export class SoundcraftEngine {
     const colors: number[] = [];
     const waterPositions: number[] = [];
 
-    const strataTop = new THREE.Color('#8c664a');
-    const strataMid1 = new THREE.Color('#b08d69');
-    const strataMid2 = new THREE.Color('#78716c');
-    const strataLow = new THREE.Color('#57534e');
-    const deepEarth = new THREE.Color('#3f4650');
+    const strataTop = new THREE.Color(palette.strataTop);
+    const strataMid1 = new THREE.Color(palette.sand).lerp(strataTop, 0.45);
+    const strataMid2 = new THREE.Color(palette.strataMid);
+    const strataLow = new THREE.Color(palette.rock).lerp(new THREE.Color(palette.strataDeep), 0.5);
+    const deepEarth = new THREE.Color(palette.strataDeep);
 
     const sampleStrata = (y: number, out: THREE.Color) => {
       const band = Math.max(0, Math.min(1, (y - SLAB_BASE_Y) / 4.2));
@@ -564,16 +574,21 @@ export class SoundcraftEngine {
       this.worldGroup.add(im);
     };
 
-    const pineCol = new THREE.Color(world.palette.ground).multiplyScalar(0.58);
-    const treeCol = new THREE.Color(world.palette.ground).offsetHSL(0.02, 0.08, -0.06);
+    const pineCol = new THREE.Color(world.palette.foliage);
+    const treeCol = new THREE.Color(world.palette.foliageAlt);
+    const blossomCol = new THREE.Color(world.palette.blossom);
+    const flowerCol = new THREE.Color(world.palette.accent).lerp(blossomCol, 0.45);
+    const ruinCol = new THREE.Color(world.palette.rock).lerp(new THREE.Color(world.palette.sand), 0.42);
+    const lampCol = new THREE.Color(world.palette.accent).lerp(new THREE.Color('#fef3c7'), 0.55);
+    const bldgCol = new THREE.Color(world.palette.building);
     makeMesh('pine', new THREE.ConeGeometry(0.18, 0.56, 5), new THREE.MeshStandardMaterial({ color: pineCol, roughness: 0.88, flatShading: true }), 0.26);
     makeMesh('tree', new THREE.DodecahedronGeometry(0.22, 0), new THREE.MeshStandardMaterial({ color: treeCol, roughness: 0.9, flatShading: true }), 0.18);
-    makeMesh('sakura_tree', new THREE.DodecahedronGeometry(0.21, 0), new THREE.MeshStandardMaterial({ color: '#fbcfe8', roughness: 0.8, flatShading: true }), 0.2);
-    makeMesh('flower_field', new THREE.CylinderGeometry(0.18, 0.2, 0.06, 6), new THREE.MeshStandardMaterial({ color: '#f472b6', roughness: 0.75, flatShading: true }), 0.03);
+    makeMesh('sakura_tree', new THREE.DodecahedronGeometry(0.21, 0), new THREE.MeshStandardMaterial({ color: blossomCol, roughness: 0.8, flatShading: true }), 0.2);
+    makeMesh('flower_field', new THREE.CylinderGeometry(0.18, 0.2, 0.06, 6), new THREE.MeshStandardMaterial({ color: flowerCol, roughness: 0.75, flatShading: true }), 0.03);
     makeMesh('rock', new THREE.DodecahedronGeometry(0.15, 0), new THREE.MeshStandardMaterial({ color: world.palette.rock, roughness: 0.95, flatShading: true }), 0.07);
-    makeMesh('ruin_pillar', new THREE.CylinderGeometry(0.06, 0.07, 0.42, 7), new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.9, flatShading: true }), 0.18);
-    makeMesh('lamp_post', new THREE.CylinderGeometry(0.03, 0.04, 0.44, 5), new THREE.MeshBasicMaterial({ color: '#fde68a' }), 0.22);
-    makeMesh('building', new THREE.BoxGeometry(0.28, 0.65, 0.28), new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.5, metalness: 0.4, flatShading: true }), 0.3);
+    makeMesh('ruin_pillar', new THREE.CylinderGeometry(0.06, 0.07, 0.42, 7), new THREE.MeshStandardMaterial({ color: ruinCol, roughness: 0.9, flatShading: true }), 0.18);
+    makeMesh('lamp_post', new THREE.CylinderGeometry(0.03, 0.04, 0.44, 5), new THREE.MeshBasicMaterial({ color: lampCol }), 0.22);
+    makeMesh('building', new THREE.BoxGeometry(0.28, 0.65, 0.28), new THREE.MeshStandardMaterial({ color: bldgCol, roughness: 0.5, metalness: 0.4, flatShading: true }), 0.3);
     makeMesh('crystal', new THREE.OctahedronGeometry(0.14, 0), new THREE.MeshPhysicalMaterial({ color: world.palette.accent, emissive: world.palette.accent, emissiveIntensity: 0.65, transparent: true, opacity: 0.78, roughness: 0.1, clearcoat: 1, flatShading: true }), 0.08);
   }
 

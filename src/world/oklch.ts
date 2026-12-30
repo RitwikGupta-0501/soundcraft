@@ -49,12 +49,20 @@ export interface OKLCHPalette {
   rock: string;
   snow: string;
   accent: string;
+  foliage: string;
+  foliageAlt: string;
+  strataTop: string;
+  strataMid: string;
+  strataDeep: string;
+  building: string;
+  blossom: string;
 }
 
 /**
  * Generates a cohesive biome palette in OKLCH (Section 6.7):
  * hue moves along biome cold->warm ramp by W,
  * lightness ≈ 0.35 + 0.2*V + 0.2*B, chroma ≈ 0.04 + 0.10*A.
+ * Clamped so terrain, water, and decor always remain clearly readable.
  */
 export function buildBiomePaletteOKLCH(
   biome: BiomeKind,
@@ -65,39 +73,52 @@ export function buildBiomePaletteOKLCH(
 ): OKLCHPalette {
   const def = BIOME_DEFAULTS[biome];
   const baseHue = lerpHue(def.hueCold, def.hueWarm, W);
-  const L = 0.35 + 0.2 * clamp01(V) + 0.2 * clamp01(B);
-  const C = 0.04 + 0.1 * clamp01(A);
+  const L = 0.42 + 0.18 * clamp01(V) + 0.16 * clamp01(B);
+  const C = 0.06 + 0.11 * clamp01(A);
 
-  const waterHue = lerpHue(235, 195, W * 0.6 + B * 0.4);
+  const waterHue = lerpHue(235, 192, W * 0.55 + B * 0.45);
   const accentHue = (baseHue + 145) % 360;
 
-  const skyL = Math.min(0.88, Math.max(0.18, L + 0.18 * (B - 0.35)));
-  const sky = oklchToHex(skyL, C * 0.55, lerpHue(waterHue, baseHue, 0.35));
-  const fog = oklchToHex(Math.max(0.16, skyL - 0.05), C * 0.42, lerpHue(waterHue, baseHue, 0.35));
+  const skyL = Math.min(0.88, Math.max(0.24, L + 0.16 * (B - 0.32)));
+  const sky = oklchToHex(skyL, C * 0.58, lerpHue(waterHue, baseHue, 0.38));
+  const fog = oklchToHex(Math.max(0.2, skyL - 0.05), C * 0.45, lerpHue(waterHue, baseHue, 0.38));
 
   const groundHue =
     biome === 'forest'
-      ? lerpHue(160, 108, W)
+      ? lerpHue(162, 102, W)
       : biome === 'desert'
-      ? lerpHue(35, 68, W)
+      ? lerpHue(32, 68, W)
       : biome === 'snow'
-      ? lerpHue(245, 215, W)
+      ? lerpHue(245, 212, W)
       : biome === 'city'
-      ? lerpHue(265, 235, W)
-      : lerpHue(145, 85, W);
+      ? lerpHue(268, 228, W)
+      : lerpHue(148, 82, W);
 
-  const groundL = biome === 'snow' ? Math.min(0.84, L + 0.14) : Math.max(0.28, Math.min(0.66, L - 0.04));
-  const groundC = biome === 'snow' ? C * 0.35 : C * 1.15;
+  const groundL = biome === 'snow' ? Math.min(0.86, L + 0.14) : Math.max(0.36, Math.min(0.68, L - 0.02));
+  const groundC = biome === 'snow' ? C * 0.38 : Math.min(0.18, C * 1.25);
+
+  const rockHue = lerpHue(250, 42, W);
+  const foliageHue = lerpHue(groundHue + 12, baseHue + 18, 0.32);
+  const foliageAltHue = lerpHue(foliageHue, accentHue, 0.25);
+  const strataHue = lerpHue(245, 48, W);
+  const blossomHue = lerpHue(340, 22, W * 0.7 + V * 0.3);
 
   return {
     sky,
     fog,
-    deepWater: oklchToHex(Math.max(0.18, L * 0.52), 0.06 + A * 0.04, waterHue),
-    shallowWater: oklchToHex(Math.max(0.32, L * 0.78), 0.07 + A * 0.05, lerpHue(waterHue, 190, 0.45)),
-    sand: oklchToHex(Math.min(0.84, L + 0.18), 0.06, lerpHue(75, 55, W)),
+    deepWater: oklchToHex(Math.max(0.24, L * 0.56), 0.08 + A * 0.06, waterHue),
+    shallowWater: oklchToHex(Math.max(0.38, L * 0.82), 0.09 + A * 0.06, lerpHue(waterHue, 188, 0.45)),
+    sand: oklchToHex(Math.min(0.86, L + 0.16), 0.06 + C * 0.25, lerpHue(78, 52, W)),
     ground: oklchToHex(groundL, groundC, groundHue),
-    rock: oklchToHex(Math.max(0.28, Math.min(0.58, L * 0.78)), 0.02 + C * 0.25, lerpHue(250, 45, W)),
-    snow: oklchToHex(0.92, 0.015, lerpHue(240, 15, W * 0.35)),
-    accent: oklchToHex(Math.min(0.8, 0.62 + A * 0.14), Math.min(0.22, 0.14 + A * 0.08), accentHue),
+    rock: oklchToHex(Math.max(0.34, Math.min(0.62, L * 0.82)), 0.03 + C * 0.32, rockHue),
+    snow: oklchToHex(0.93, 0.018, lerpHue(240, 20, W * 0.38)),
+    accent: oklchToHex(Math.min(0.82, 0.64 + A * 0.14), Math.min(0.24, 0.15 + A * 0.09), accentHue),
+    foliage: oklchToHex(Math.max(0.28, Math.min(0.56, groundL - 0.12)), Math.min(0.18, groundC * 1.15), foliageHue),
+    foliageAlt: oklchToHex(Math.max(0.34, Math.min(0.62, groundL - 0.04)), Math.min(0.19, groundC * 1.1), foliageAltHue),
+    strataTop: oklchToHex(Math.max(0.38, Math.min(0.62, L * 0.82)), 0.04 + C * 0.28, lerpHue(strataHue, 58, 0.5)),
+    strataMid: oklchToHex(Math.max(0.32, Math.min(0.52, L * 0.68)), 0.03 + C * 0.2, strataHue),
+    strataDeep: oklchToHex(Math.max(0.22, Math.min(0.36, L * 0.48)), 0.025 + C * 0.18, lerpHue(strataHue, 250, 0.35)),
+    building: oklchToHex(Math.max(0.34, Math.min(0.56, L * 0.72)), 0.03 + C * 0.25, lerpHue(252, 215, W)),
+    blossom: oklchToHex(Math.min(0.86, 0.74 + V * 0.1), Math.min(0.18, 0.09 + A * 0.08), blossomHue),
   };
 }
