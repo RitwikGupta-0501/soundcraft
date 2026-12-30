@@ -87,29 +87,44 @@ export async function generateGeminiBlueprint(
     model
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-  const prompt = `You are the Art Director for a procedural 3D Song-to-Map Generator called Soundcraft.
-Design a cohesive, deeply evocative miniature world blueprint that captures the true emotional vibe, genre, and imagery of this song.
+  const prompt = `You are the creative worldbuilder and art director for Soundcraft — a living 3D miniature world sculpted from a single song.
 
-Song: "${input.title}"${input.artist ? ` by ${input.artist}` : ''} (${Math.round(input.durationSec)}s)
-Audio Features:
-- Tempo: ${input.bpm} BPM
-- Key: ${input.key}
-- Energy: ${input.energy.toFixed(2)} (0=quiet, 1=loud/dense)
-- Valence: ${input.valence.toFixed(2)} (0=dark/melancholic, 1=bright/uplifting)
-- Arousal: ${input.arousal.toFixed(2)} (0=calm, 1=intense)
-- Brightness: ${input.brightness.toFixed(2)} (0=warm/muffled, 1=crisp/airy)
-- Grit: ${input.grit.toFixed(2)} (0=smooth, 1=distorted/percussive)
-- Danceability: ${input.danceability.toFixed(2)}
-Lyrics:
-${input.lyrics.trim() ? input.lyrics.slice(0, 1800) : '(no lyrics available — infer purely from title, artist, and audio features)'}
+Imagine the listener dropping into an overhead diorama: an island or small continent rising from an animated ocean with shoreline foam, a winding river, scattered trees/rocks/crystals, a single centerpiece structure, dynamic weather, and a dashed journey trail linking six moments of the song from intro to outro.
 
-Rules:
-- Avoid clichés (do NOT default to volcanic unless truly intense/dark/rock/fire, and do NOT default to snow unless genuinely wintry/icy/alpine).
-- Create a harmonious, distinct color palette using 6-digit hex codes with strong contrast between water, shore, vegetation, peaks, and sky.
-- Return ONLY a single valid JSON object matching this exact structure:
+Your job is to translate this song's soul — its genre, production texture, emotional arc, and lyrical world — into a cohesive, memorable place someone would genuinely want to explore. Think like a cinematographer and fantasy cartographer: surprise the listener with specific, atmospheric color stories (e.g., windswept autumn heather under slate skies, ochre desert canyon at golden hour, bioluminescent jade lagoon in warm rain, misty indigo fjord, sun-bleached Mediterranean cliffside, electric midnight harbor — whatever truly fits this song).
+
+SONG
+Title: "${input.title}"${input.artist ? `\nArtist: ${input.artist}` : ''}
+Length: ${Math.round(input.durationSec)}s
+
+AUDIO PROFILE (use as texture and intuition, not rigid rules)
+- Tempo: ${input.bpm} BPM | Key: ${input.key}
+- Energy: ${input.energy.toFixed(2)} (0 = sparse/hushed, 1 = dense/explosive)
+- Mood / Valence: ${input.valence.toFixed(2)} (0 = shadowed/melancholic, 1 = warm/radiant)
+- Intensity / Arousal: ${input.arousal.toFixed(2)} (0 = drifting/still, 1 = urgent/kinetic)
+- Timbre Brightness: ${input.brightness.toFixed(2)} (0 = velvety/dark, 1 = crisp/sparkling)
+- Grit / Texture: ${input.grit.toFixed(2)} (0 = smooth/acoustic, 1 = raw/distorted/percussive)
+- Groove / Danceability: ${input.danceability.toFixed(2)}
+
+LYRICS
+${input.lyrics.trim() ? input.lyrics.slice(0, 2000) : '(No lyrics available — dream up the world from the title, artist vibe, and sound alone.)'}
+
+CENTERPIECE OPTIONS (pick the silhouette that best embodies the song's heart)
+- "volcano": dramatic carved caldera with glowing molten core & jagged obsidian spines
+- "crystal_spire": tall rotating translucent monolith ringed by shards
+- "sunken_arch": weathered stone sea-arch framing a hovering glowing orb over shallow water
+- "alpine_sanctuary": serene hilltop pavilion perched on a flattened terrace
+
+WEATHER OPTIONS (sets the living sky & particle mood)
+- "clear", "mist", "rain", "snow", "storm", "embers"
+
+COLOR GUIDANCE
+Choose harmonious 6-digit hex colors with clear visual separation between deep ocean, shallow coastal water, shoreline sand, meadows, forests, highlands, exposed rock, highest peaks, and the glowing accent used for beacons and landmarks. Make the sky and fog complement the mood so the island pops crisply.
+
+Respond ONLY with a single valid JSON object:
 {
-  "worldTitle": "2-4 evocative words",
-  "worldSubtitle": "One poetic sentence describing the island's mood",
+  "worldTitle": "2-4 evocative, original words",
+  "worldSubtitle": "One vivid sentence capturing what it feels like to stand here",
   "themes": ["Theme 1", "Theme 2"],
   "hero": "volcano" | "crystal_spire" | "sunken_arch" | "alpine_sanctuary",
   "weather": "clear" | "mist" | "rain" | "snow" | "storm" | "embers",
@@ -133,8 +148,8 @@ Rules:
     "forestDensity": 0.15 to 0.9,
     "elevationScale": 0.8 to 2.0
   },
-  "regionNames": ["Low coast region", "Midland region", "Highland/summit region"],
-  "landmarkNames": ["Landmark 1", "Landmark 2", "Landmark 3", "Landmark 4", "Landmark 5", "Landmark 6"]
+  "regionNames": ["Coastal region", "Heartland region", "Summit region"],
+  "landmarkNames": ["Intro moment", "Early shift", "Rising point", "Heart/chorus", "Bridge/turn", "Outro vista"]
 }`;
 
   try {
@@ -145,7 +160,7 @@ Rules:
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
           responseMimeType: 'application/json',
-          temperature: 0.85,
+          temperature: 0.95,
         },
       }),
     });
