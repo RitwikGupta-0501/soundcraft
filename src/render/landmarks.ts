@@ -126,6 +126,83 @@ export function createLandmarkMesh(
     scope.rotation.z = -0.6;
     beacon = scope;
     group.add(base, dome, scope);
+  } else if (kind === 'flower_field') {
+    // Lush wildflower meadow patch with colorful scattered blooms
+    const grassMat = new THREE.MeshStandardMaterial({ color: '#4d9b54', roughness: 0.9, flatShading: true });
+    const patch = new THREE.Mesh(new THREE.CylinderGeometry(0.42 * s, 0.48 * s, 0.06 * s, 9), grassMat);
+    patch.position.y = 0.03 * s;
+    group.add(patch);
+
+    const flowerColors = ['#fb7185', '#fde047', '#f472b6', '#c084fc', '#fb923c', '#ffffff'];
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2 + (i % 2) * 0.2;
+      const rad = (0.1 + (i % 3) * 0.12) * s;
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012 * s, 0.014 * s, 0.14 * s, 4), grassMat);
+      stem.position.set(Math.cos(ang) * rad, 0.1 * s, Math.sin(ang) * rad);
+      const petalMat = new THREE.MeshStandardMaterial({
+        color: flowerColors[i % flowerColors.length],
+        emissive: flowerColors[i % flowerColors.length],
+        emissiveIntensity: 0.22,
+        roughness: 0.6,
+        flatShading: true,
+      });
+      const bloom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.058 * s, 0), petalMat);
+      bloom.position.set(Math.cos(ang) * rad, 0.18 * s, Math.sin(ang) * rad);
+      group.add(stem, bloom);
+    }
+    beacon = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.075 * s, 0),
+      accentMat
+    );
+    beacon.position.y = 0.42 * s;
+    group.add(beacon);
+  } else if (kind === 'sakura_tree') {
+    // Graceful dark-bark cherry blossom tree + layered pink canopy + fallen petals
+    const barkMat = new THREE.MeshStandardMaterial({ color: '#4a3531', roughness: 0.92, flatShading: true });
+    const pinkLight = new THREE.MeshStandardMaterial({
+      color: '#fbcfe8',
+      emissive: '#f472b6',
+      emissiveIntensity: 0.22,
+      roughness: 0.72,
+      flatShading: true,
+    });
+    const pinkDeep = new THREE.MeshStandardMaterial({
+      color: '#f472b6',
+      emissive: '#ec4899',
+      emissiveIntensity: 0.18,
+      roughness: 0.75,
+      flatShading: true,
+    });
+
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.055 * s, 0.11 * s, 0.62 * s, 6), barkMat);
+    trunk.position.set(0, 0.28 * s, 0);
+    trunk.rotation.z = -0.14;
+    group.add(trunk);
+
+    const canopy: Array<[number, number, number, number, THREE.Material]> = [
+      [0.08, 0.68, 0, 0.3, pinkLight],
+      [0.32, 0.58, 0.14, 0.22, pinkDeep],
+      [-0.18, 0.6, -0.12, 0.24, pinkLight],
+      [0.04, 0.62, -0.22, 0.2, pinkDeep],
+      [0.14, 0.6, 0.22, 0.19, pinkLight],
+    ];
+    for (const [cx, cy, cz, r, mat] of canopy) {
+      const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r * s, 0), mat);
+      puff.position.set(cx * s, cy * s, cz * s);
+      group.add(puff);
+    }
+
+    // Scattered fallen sakura petals on the ground
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + 0.4;
+      const petal = new THREE.Mesh(new THREE.BoxGeometry(0.06 * s, 0.015 * s, 0.04 * s), pinkLight);
+      petal.position.set(Math.cos(ang) * 0.34 * s, 0.03 * s, Math.sin(ang) * 0.34 * s);
+      petal.rotation.y = ang;
+      group.add(petal);
+    }
+    beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.065 * s, 0), pinkDeep);
+    beacon.position.set(0.08 * s, 1.02 * s, 0);
+    group.add(beacon);
   } else {
     // Cozy expedition camp: stone fire ring + logs + glowing flame + tent!
     for (let i = 0; i < 6; i++) {

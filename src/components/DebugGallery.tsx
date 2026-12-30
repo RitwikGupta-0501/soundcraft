@@ -28,6 +28,8 @@ const LANDMARK_KINDS: LandmarkKind[] = [
   'summit',
   'observatory',
   'campfire',
+  'flower_field',
+  'sakura_tree',
 ];
 
 interface LabelPos {

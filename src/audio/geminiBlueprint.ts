@@ -51,6 +51,8 @@ const VALID_LANDMARK_KINDS: ReadonlySet<LandmarkKind> = new Set([
   'summit',
   'observatory',
   'campfire',
+  'flower_field',
+  'sakura_tree',
 ]);
 
 const LANDMARK_ALIASES: Record<string, LandmarkKind> = {
@@ -80,6 +82,15 @@ const LANDMARK_ALIASES: Record<string, LandmarkKind> = {
   campsite: 'campfire',
   fire: 'campfire',
   village: 'campfire',
+  flowerfield: 'flower_field',
+  flowers: 'flower_field',
+  flower: 'flower_field',
+  meadow: 'flower_field',
+  garden: 'flower_field',
+  sakuratree: 'sakura_tree',
+  sakura: 'sakura_tree',
+  cherryblossom: 'sakura_tree',
+  blossom: 'sakura_tree',
 };
 
 function normalizeLandmarkKind(raw: string): LandmarkKind | null {
@@ -190,7 +201,7 @@ WEATHER OPTIONS
 Create 3 to 6 contiguous weatherTimeline intervals covering 0s to ${Math.round(dna.duration)}s so the sky & weather evolve naturally with the song's arc.
 
 LANDMARK KINDS (choose 1 to 6 total — pick ONLY the real features that deserve a landmark!)
-- "harbor", "lighthouse", "ruins", "tower", "summit", "observatory", "campfire"
+- "harbor", "lighthouse", "ruins", "tower", "summit", "observatory", "campfire", "flower_field", "sakura_tree"
 
 Respond ONLY with a single valid JSON object:
 {

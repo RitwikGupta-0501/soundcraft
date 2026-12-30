@@ -24,7 +24,9 @@ export type LandmarkKind =
   | 'tower'
   | 'summit'
   | 'observatory'
-  | 'campfire';
+  | 'campfire'
+  | 'flower_field'
+  | 'sakura_tree';
 
 export type HeroFormationKind =
   | 'volcano'
