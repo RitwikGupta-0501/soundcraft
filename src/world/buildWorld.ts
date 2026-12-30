@@ -100,12 +100,39 @@ function computeQuantile(arr: Float32Array, q: number): number {
 }
 
 /**
- * Faithful client-side implementation of Sections 5 & 6:
- *  - Seed-varied/rotated S-curve region layout
- *  - Domain-warped Gaussian softmax blending
- *  - fBm + ridged + landform modifiers
+ * Hybrid Minecraft Multi-Noise + WorldSpec Terrain Builder:
+ *  - 3 independent domain-warped 2D Simplex fields (Continentalness, Erosion, Peaks & Valleys)
+ *    shaped by piecewise splines driven by WorldSpec song metrics (no linear A->B->C split!)
+ *  - Regions & hero landmarks snap organically to matching natural terrain features
  *  - Exact post-processing order: erosion -> quantile water q -> path + bridges -> landmark pads
  */
+function evalSpline(x: number, points: ReadonlyArray<[number, number]>): number {
+  if (x <= points[0][0]) return points[0][1];
+  for (let i = 0; i < points.length - 1; i++) {
+    const [x0, y0] = points[i];
+    const [x1, y1] = points[i + 1];
+    if (x <= x1) {
+      const t = (x - x0) / Math.max(1e-5, x1 - x0);
+      const s = t * t * (3 - 2 * t);
+      return y0 + (y1 - y0) * s;
+    }
+  }
+  return points[points.length - 1][1];
+}
+
+function normalize01(arr: Float32Array): void {
+  let min = Infinity;
+  let max = -Infinity;
+  for (let i = 0; i < arr.length; i++) {
+    if (arr[i] < min) min = arr[i];
+    if (arr[i] > max) max = arr[i];
+  }
+  const span = Math.max(1e-6, max - min);
+  for (let i = 0; i < arr.length; i++) {
+    arr[i] = (arr[i] - min) / span;
+  }
+}
+
 export function buildWorldFromSpec(
   spec: WorldSpec,
   resolution = 161,
@@ -115,206 +142,147 @@ export function buildWorldFromSpec(
   const noiseSeed = deriveSeed32(spec.seed, 'noise', spec.generatorVersion);
   const propsRand = mulberry32(deriveSeed32(spec.seed, 'props', spec.generatorVersion));
 
-  const noise = new Simplex2D(noiseSeed);
-  const biomeDef = BIOME_DEFAULTS[spec.global.biome];
-  const gain = spec.global.gain || 0.4 + 0.15 * spec.global.Hi;
+  const contNoise = new Simplex2D(noiseSeed);
+  const eroNoise = new Simplex2D(noiseSeed + 197);
+  const pvNoise = new Simplex2D(noiseSeed + 409);
+  const warpXNoise = new Simplex2D(noiseSeed + 71);
+  const warpYNoise = new Simplex2D(noiseSeed + 139);
 
-  const fractal = (x: number, y: number, ridged: boolean): number => {
+  const biomeDef = BIOME_DEFAULTS[spec.global.biome];
+  const gain = Math.max(0.35, Math.min(0.62, spec.global.gain || 0.4 + 0.15 * spec.global.Hi));
+
+  const fbm = (n: Simplex2D, x: number, y: number, octaves: number, freq: number): number => {
     let sum = 0;
     let norm = 0;
     let amp = 1;
-    let freq = 1.8;
-    for (let k = 0; k < 5; k++) {
-      let n = noise.noise(x * freq, y * freq) * 2 - 1; // [-1, 1]
-      if (ridged) n = 2 * (1 - Math.abs(n)) * (1 - Math.abs(n)) - 1;
-      sum += amp * n;
+    let f = freq;
+    for (let k = 0; k < octaves; k++) {
+      sum += amp * (n.noise(x * f, y * f) * 2 - 1);
       norm += amp;
       amp *= gain;
-      freq *= 2;
+      f *= 2.04;
     }
     return sum / norm;
   };
 
-  // Seed-varied rotation & mirror on the S-curve so songs don't all share one diagonal
-  const angle = layoutRand() * Math.PI * 2;
-  const mirror = layoutRand() < 0.5 ? 1 : -1;
-  const cosA = Math.cos(angle);
-  const sinA = Math.sin(angle);
+  // Aggregate WorldSpec metrics to shape the Minecraft-style terrain splines
+  const regCount = Math.max(1, spec.regions.length);
+  const meanE = spec.regions.reduce((a, r) => a + r.E, 0) / regCount;
+  const meanR = spec.regions.reduce((a, r) => a + r.R, 0) / regCount;
+  const meanA = spec.regions.reduce((a, r) => a + r.A, 0) / regCount;
+  const hasPeaks = spec.regions.some((r) => r.landform === 'peaks');
+  const peakBoost = hasPeaks ? 0.12 : 0;
 
-  const count = Math.max(1, spec.regions.length);
-  const regions: PlacedRegion[] = spec.regions.map((r, i) => {
-    const u = count === 1 ? 0.5 : i / (count - 1);
-    const lx = (u * 2 - 1) * 0.62;
-    const ly = Math.sin(u * Math.PI * 2) * 0.34 * mirror;
-    const rx = lx * cosA - ly * sinA;
-    const ry = lx * sinA + ly * cosA;
-    const sigma = 0.6 * Math.sqrt(Math.max(0.08, r.share));
-    const base = 0.06 + 0.42 * Math.pow(r.E, 1.25);
-    const amp = (0.06 + 0.28 * r.R) * LANDFORM_AMP_MULT[r.landform] * biomeDef.heightScale;
-    const ridge = r.landform === 'peaks' ? 1 : smoothstep(0.5, 0.8, r.R);
-    return {
-      type: r.type,
-      name: r.name,
-      x: rx,
-      y: ry,
-      sigma,
-      base,
-      amp,
-      ridge,
-      landform: r.landform,
-      water: r.water,
-      E: r.E,
-      R: r.R,
-      W: r.W,
-      V: r.V,
-      A: r.A,
-      heightAtCenter: base,
-    };
-  });
+  // Song-metric-driven domain frequency & warp
+  const baseFreq = 0.95 + meanA * 0.45 + Math.max(0, spec.global.tempo - 75) / 220;
+  const warpStrength = 0.18 + meanA * 0.22;
+  const offX = (layoutRand() - 0.5) * 180;
+  const offY = (layoutRand() - 0.5) * 180;
 
-  // Pass 1: Precompute domain-warped fBm + ridged noise fields and normalize to [0..1]
-  // (Prevents 5-octave averaging from squashing relief into [-0.25, 0.25].)
   const totalCells = resolution * resolution;
-  const fbmField = new Float32Array(totalCells);
-  const ridgeField = new Float32Array(totalCells);
-  const warpXField = new Float32Array(totalCells);
-  const warpYField = new Float32Array(totalCells);
+  const contArr = new Float32Array(totalCells);
+  const eroArr = new Float32Array(totalCells);
+  const pvArr = new Float32Array(totalCells);
 
-  let fbmMin = Infinity;
-  let fbmMax = -Infinity;
-  let ridgeMin = Infinity;
-  let ridgeMax = -Infinity;
-
+  // Pass 1: Sample 3 independent domain-warped Simplex fields across the entire 2D slab
   for (let j = 0; j < resolution; j++) {
-    const y = (2 * j) / (resolution - 1) - 1;
+    const ny = (2 * j) / (resolution - 1) - 1;
     for (let i = 0; i < resolution; i++) {
-      const x = (2 * i) / (resolution - 1) - 1;
+      const nx = (2 * i) / (resolution - 1) - 1;
       const idx = j * resolution + i;
-      const wx = x + 0.16 * fractal(x + 5.2, y + 1.3, false);
-      const wy = y + 0.16 * fractal(x - 3.7, y + 8.1, false);
-      warpXField[idx] = wx;
-      warpYField[idx] = wy;
 
-      const fVal = fractal(wx * 1.15, wy * 1.15, false);
-      const rVal = fractal(wx * 1.35 + 3.1, wy * 1.35 - 2.4, true);
-      fbmField[idx] = fVal;
-      ridgeField[idx] = rVal;
-      if (fVal < fbmMin) fbmMin = fVal;
-      if (fVal > fbmMax) fbmMax = fVal;
-      if (rVal < ridgeMin) ridgeMin = rVal;
-      if (rVal > ridgeMax) ridgeMax = rVal;
+      const wx = nx + fbm(warpXNoise, nx * 0.9 + offX, ny * 0.9 + offY, 3, 1.4) * warpStrength;
+      const wy = ny + fbm(warpYNoise, nx * 0.9 + offX, ny * 0.9 + offY, 3, 1.4) * warpStrength;
+
+      contArr[idx] = fbm(contNoise, wx + offX * 0.3, wy + offY * 0.3, 4, baseFreq * 0.85);
+      eroArr[idx] = fbm(eroNoise, wx - offX * 0.2, wy + offY * 0.4, 5, baseFreq * 1.15);
+      const rawPV = fbm(pvNoise, wx + offX * 0.5, wy - offY * 0.3, 5, baseFreq * 1.55);
+      // Folded ridge: sharp spines in high areas, open valleys in troughs
+      const folded = 1 - Math.abs(rawPV);
+      pvArr[idx] = folded * folded;
     }
   }
 
-  const fbmSpan = Math.max(1e-6, fbmMax - fbmMin);
-  const ridgeSpan = Math.max(1e-6, ridgeMax - ridgeMin);
-  for (let k = 0; k < totalCells; k++) {
-    fbmField[k] = (fbmField[k] - fbmMin) / fbmSpan;
-    const rn = (ridgeField[k] - ridgeMin) / ridgeSpan;
-    // Folded sharp ridge curve so mountain spines soar dramatically above valleys
-    ridgeField[k] = rn * rn;
+  normalize01(contArr);
+  normalize01(eroArr);
+  normalize01(pvArr);
+
+  // Pass 2: Evaluate Minecraft-style piecewise splines shaped by WorldSpec (E, R, biome)
+  const intensity = Math.max(0, Math.min(1, meanE * 0.6 + meanR * 0.25 + meanA * 0.15));
+  const contLift = 0.04 + meanE * 0.34;
+  const contSpline: ReadonlyArray<[number, number]> = [
+    [0.0, 0.02 + contLift * 0.15],
+    [0.24, 0.12 + contLift * 0.35],
+    [0.42, 0.22 + contLift * 0.55],
+    [0.65, 0.34 + contLift * 0.85],
+    [0.85, 0.52 + contLift * 0.95],
+    [1.0, 0.66 + contLift],
+  ];
+
+  // Low R -> mostly flat plains/rolling hills; high R -> sharp jagged ranges
+  const flatThreshold = Math.min(0.86, 0.28 + meanR * 0.48 + peakBoost);
+  const sharpBoost = (0.28 + meanR * 1.35 + peakBoost) * biomeDef.heightScale;
+  const eroSpline: ReadonlyArray<[number, number]> = [
+    [0.0, 1.15 * sharpBoost],
+    [flatThreshold * 0.5, 0.72 * sharpBoost],
+    [flatThreshold, 0.3 * sharpBoost],
+    [Math.min(0.95, flatThreshold + 0.16), 0.1 * biomeDef.heightScale],
+    [1.0, 0.03 * biomeDef.heightScale],
+  ];
+
+  const pvSpline: ReadonlyArray<[number, number]> = [
+    [0.0, -0.09],
+    [0.26, -0.02],
+    [0.46, 0.02],
+    [0.72, 0.22 + intensity * 0.1],
+    [1.0, 0.44 + meanR * 0.24],
+  ];
+
+  const h = new Float32Array(totalCells);
+  for (let i = 0; i < totalCells; i++) {
+    const c = evalSpline(contArr[i], contSpline);
+    const eMult = evalSpline(eroArr[i], eroSpline);
+    const pv = evalSpline(pvArr[i], pvSpline);
+    h[i] = Math.max(0, Math.min(1, c + pv * eMult));
   }
 
-  // Pass 2: Domain-warped Gaussian softmax blending + sculptural relief
-  const h = new Float32Array(totalCells);
-  const dArr = new Float32Array(regions.length);
-  const wArr = new Float32Array(regions.length);
-
-  for (let j = 0; j < resolution; j++) {
-    for (let i = 0; i < resolution; i++) {
-      const idx = j * resolution + i;
-      const wx = warpXField[idx];
-      const wy = warpYField[idx];
-      const x = (2 * i) / (resolution - 1) - 1;
-      const y = (2 * j) / (resolution - 1) - 1;
-
-      let dMin = Infinity;
-      for (let k = 0; k < regions.length; k++) {
-        const reg = regions[k];
-        const dk = ((wx - reg.x) ** 2 + (wy - reg.y) ** 2) / (2 * reg.sigma ** 2);
-        dArr[k] = dk;
-        if (dk < dMin) dMin = dk;
-      }
-
-      let W = 0;
-      let base = 0;
-      let amp = 0;
-      let ridge = 0;
-      let regE = 0;
-      let plateauW = 0;
-      let canyonW = 0;
-      let lakeW = 0;
-      let islandW = 0;
-
-      for (let k = 0; k < regions.length; k++) {
-        const w = Math.exp(dMin - dArr[k]);
-        wArr[k] = w;
-        const reg = regions[k];
-        W += w;
-        base += w * reg.base;
-        amp += w * reg.amp;
-        ridge += w * reg.ridge;
-        regE += w * reg.E;
-        if (reg.landform === 'plateau') plateauW += w;
-        if (reg.landform === 'canyon') canyonW += w;
-        if (reg.landform === 'islands') islandW += w;
-        if (reg.water === 'lake') lakeW += w;
-      }
-
-      const lam = ridge / W;
-      const avgE = regE / W;
-      // Centered fBm [-0.5..0.5] for smooth plains/hills/valleys;
-      // sharp folded ridge spines only blend in as lam (peaks / high R) increases.
-      const fbmVal = fbmField[idx] - 0.5;
-      const ridgeVal = ridgeField[idx];
-      const shape = (1 - lam) * (fbmVal * 1.15) + lam * (ridgeVal * 1.25 - 0.18);
-
-      // Organic massif lift ONLY for true mountain regions (peaks or intense+rugged sections)
-      let massifLift = 0;
-      for (let k = 0; k < regions.length; k++) {
-        const reg = regions[k];
-        if (reg.landform === 'peaks' || (reg.R > 0.62 && reg.E > 0.58)) {
-          const dist = Math.hypot(wx - reg.x, wy - reg.y);
-          const rad = reg.sigma * 0.92;
-          if (dist < rad) {
-            const t = 1 - dist / rad;
-            const smooth = t * t * (3 - 2 * t);
-            const rScale = 0.35 + 0.65 * reg.R;
-            const strength = (0.12 + 0.24 * reg.E) * rScale * (reg.landform === 'peaks' ? 1.25 : 0.8);
-            massifLift = Math.max(massifLift, smooth * strength * (0.45 + 0.55 * ridgeVal));
-          }
-        }
-      }
-
-      let elev = base / W + (amp / W) * (1.25 + avgE * 0.65) * shape + massifLift;
-
-      // Special landform modifiers blended by region weight
-      if (plateauW > 0.01) {
+  // Optional subtle biome landform shaping (e.g., terraced plateau / canyon channels)
+  const hasPlateau = spec.regions.some((r) => r.landform === 'plateau');
+  const hasCanyon = spec.regions.some((r) => r.landform === 'canyon');
+  if (hasPlateau || hasCanyon) {
+    for (let i = 0; i < totalCells; i++) {
+      let elev = h[i];
+      if (hasPlateau && eroArr[i] > 0.6 && elev > 0.3) {
         const steps = 6;
         const terraced = Math.round(elev * steps) / steps;
-        elev = elev * (1 - (plateauW / W) * 0.65) + terraced * ((plateauW / W) * 0.65);
+        elev = elev * 0.6 + terraced * 0.4;
       }
-      if (canyonW > 0.01) {
-        const ch = 1 - Math.min(1, Math.abs(fbmVal) / 0.14);
-        elev -= ch * 0.18 * (canyonW / W);
+      if (hasCanyon && pvArr[i] < 0.24) {
+        elev -= (0.24 - pvArr[i]) * 0.45;
       }
-      if (islandW > 0.01) {
-        elev -= 0.1 * (islandW / W);
-      }
-      if (lakeW > 0.01) {
-        const nearestLake = regions.reduce((best, r) => {
-          if (r.water !== 'lake') return best;
-          const d = Math.hypot(x - r.x, y - r.y);
-          return d < best ? d : best;
-        }, 99);
-        if (nearestLake < 0.24) {
-          elev -= (1 - nearestLake / 0.24) * 0.2 * (lakeW / W);
-        }
-      }
-
-      h[idx] = elev;
+      h[i] = Math.max(0, elev);
     }
   }
+
+  // Temporary placeholders replaced right after erosion + waterLevel by organic feature snapping
+  const regions: PlacedRegion[] = spec.regions.map((r) => ({
+    type: r.type,
+    name: r.name,
+    x: 0,
+    y: 0,
+    sigma: 0.55 * Math.sqrt(Math.max(0.08, r.share)),
+    base: 0.06 + 0.42 * Math.pow(r.E, 1.25),
+    amp: (0.06 + 0.28 * r.R) * LANDFORM_AMP_MULT[r.landform] * biomeDef.heightScale,
+    ridge: r.landform === 'peaks' ? 1 : smoothstep(0.5, 0.8, r.R),
+    landform: r.landform,
+    water: r.water,
+    E: r.E,
+    R: r.R,
+    W: r.W,
+    V: r.V,
+    A: r.A,
+    heightAtCenter: 0,
+  }));
 
   // Post-processing 1: Light thermal erosion (Section 6.6)
   const tau = 0.022;
@@ -342,6 +310,60 @@ export function buildWorldFromSpec(
   // Post-processing 2: Quantile water level q (Section 6.6)
   const waterQ = Math.max(0, Math.min(0.6, spec.global.water_q));
   const waterLevel = computeQuantile(h, waterQ);
+
+  // Snap each WorldSpec region organically onto a matching natural terrain feature
+  // (peaks -> highest ridge, plains/valley -> calm lowland above water, coast/water -> shoreline)
+  const candidates: Array<{ x: number; y: number; elev: number; slope: number }> = [];
+  const step = Math.max(3, Math.floor(resolution / 22));
+  const margin = Math.max(6, Math.floor(resolution * 0.14));
+  for (let j = margin; j < resolution - margin; j += step) {
+    const ny = (2 * j) / (resolution - 1) - 1;
+    for (let i = margin; i < resolution - margin; i += step) {
+      const nx = (2 * i) / (resolution - 1) - 1;
+      const idx = j * resolution + i;
+      const elev = h[idx];
+      const dx = Math.abs(h[idx + 1] - h[idx - 1]);
+      const dy = Math.abs(h[idx + resolution] - h[idx - resolution]);
+      candidates.push({ x: nx, y: ny, elev, slope: Math.hypot(dx, dy) });
+    }
+  }
+
+  const chosenCoords: Array<{ x: number; y: number }> = [];
+  const minSep = 0.42;
+  for (const reg of regions) {
+    const isPeak = reg.landform === 'peaks' || reg.landform === 'plateau';
+    const isWater = reg.water === 'sea' || reg.water === 'lake' || reg.landform === 'islands';
+    const isFlat = reg.landform === 'plains' || reg.landform === 'valley';
+
+    const scoreCandidate = (c: { x: number; y: number; elev: number; slope: number }): number => {
+      if (isWater) {
+        return -Math.abs(c.elev - (waterLevel + 0.03)) * 6 - c.slope * 2;
+      }
+      if (isPeak) {
+        return c.elev * 2.4 + c.slope * 1.4;
+      }
+      if (isFlat) {
+        const above = c.elev > waterLevel + 0.02 ? 1 : -1;
+        return above * 0.8 - Math.abs(c.elev - (waterLevel + 0.12)) * 2.5 - c.slope * 8;
+      }
+      const above = c.elev > waterLevel + 0.02 ? 1 : -0.8;
+      return above + c.elev * 0.8 - Math.abs(c.slope - 0.04) * 3;
+    };
+
+    const sorted = [...candidates].sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
+    let picked = sorted[0];
+    for (const c of sorted) {
+      if (chosenCoords.every((p) => Math.hypot(p.x - c.x, p.y - c.y) >= minSep)) {
+        picked = c;
+        break;
+      }
+    }
+    if (picked) {
+      reg.x = picked.x;
+      reg.y = picked.y;
+      chosenCoords.push({ x: picked.x, y: picked.y });
+    }
+  }
 
   const sampleH = (nx: number, ny: number): number => {
     const gx = Math.max(0, Math.min(resolution - 1, Math.round(((nx + 1) * 0.5) * (resolution - 1))));
