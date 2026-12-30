@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { Code2, Search, Sparkles, Upload, X } from 'lucide-react';
+import { Code2, Radio, Search, Sparkles, Square, Upload, X } from 'lucide-react';
+import { SongSearchResult, searchSongsITunes } from '../audio/itunes';
+import { CaptureState } from '../hooks/useTabCapture';
 import { GeminiConfig, GeminiStatus, LyricsLookupStatus, WorldMap } from '../types';
 import { StatBox } from './ui/StatBox';
 import { TagList } from './ui/TagList';
@@ -14,8 +16,15 @@ interface SidebarProps {
   geminiConfig: GeminiConfig;
   geminiStatus: GeminiStatus;
   geminiError: string;
+  captureState: CaptureState;
+  captureElapsed: number;
+  captureMax: number;
+  captureError: string;
   onToggleOpen: (open: boolean) => void;
   onUploadFile: (file: File) => void;
+  onSelectSearchResult: (song: SongSearchResult) => void;
+  onStartCapture: () => void;
+  onStopCapture: () => void;
   onArtistChange: (v: string) => void;
   onTrackTitleChange: (v: string) => void;
   onLyricsChange: (v: string) => void;
@@ -42,8 +51,15 @@ export function Sidebar({
   geminiConfig,
   geminiStatus,
   geminiError,
+  captureState,
+  captureElapsed,
+  captureMax,
+  captureError,
   onToggleOpen,
   onUploadFile,
+  onSelectSearchResult,
+  onStartCapture,
+  onStopCapture,
   onArtistChange,
   onTrackTitleChange,
   onLyricsChange,
@@ -52,6 +68,22 @@ export function Sidebar({
   onRegenerateOverlay,
 }: SidebarProps) {
   const [showBlueprint, setShowBlueprint] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<SongSearchResult[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  const runSearch = async () => {
+    if (!searchQuery.trim()) return;
+    setSearching(true);
+    try {
+      const items = await searchSongsITunes(searchQuery);
+      setSearchResults(items);
+    } catch {
+      setSearchResults([]);
+    } finally {
+      setSearching(false);
+    }
+  };
 
   if (!open) {
     return (
@@ -83,6 +115,92 @@ export function Sidebar({
             <X size={13} />
           </button>
         </div>
+
+        {/* Instant Song Search (iTunes 30s preview + full LRCLIB lyrics) */}
+        <div style={{ display: 'flex', gap: 5 }}>
+          <input
+            className="text-input"
+            placeholder="Search song (30s preview)..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void runSearch();
+            }}
+          />
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ padding: '0 10px' }}
+            disabled={searching}
+            onClick={() => void runSearch()}
+            title="Search iTunes"
+          >
+            <Search size={12} />
+          </button>
+        </div>
+
+        {searchResults.length > 0 && (
+          <div className="demo-list" style={{ maxHeight: 168, overflowY: 'auto' }}>
+            {searchResults.map((song) => (
+              <button
+                key={song.id}
+                type="button"
+                className="demo-btn"
+                style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px' }}
+                onClick={() => {
+                  onSelectSearchResult(song);
+                  setSearchResults([]);
+                }}
+              >
+                {song.artworkUrl && (
+                  <img
+                    src={song.artworkUrl}
+                    alt=""
+                    width={30}
+                    height={30}
+                    style={{ borderRadius: 6, flexShrink: 0 }}
+                  />
+                )}
+                <div style={{ minWidth: 0 }}>
+                  <div className="demo-title" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {song.title}
+                  </div>
+                  <div className="demo-meta" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {song.artist}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Live Tab Audio Capture (YouTube/Spotify/etc. in another tab) */}
+        {captureState === 'recording' ? (
+          <button
+            type="button"
+            className="icon-btn active"
+            style={{ justifyContent: 'center', borderColor: '#f43f5e', color: '#fecdd3' }}
+            onClick={onStopCapture}
+          >
+            <Square size={11} /> Stop &amp; Build ({captureElapsed}s / {captureMax}s)
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ justifyContent: 'center' }}
+            disabled={captureState === 'decoding'}
+            onClick={onStartCapture}
+          >
+            <Radio size={12} /> {captureState === 'decoding' ? 'Decoding tab audio...' : 'Listen to Browser Tab'}
+          </button>
+        )}
+        {captureError && (
+          <div className="demo-meta" style={{ color: '#fca5a5', textAlign: 'center' }}>
+            {captureError}
+          </div>
+        )}
+
         <label className="upload-zone">
           <Upload size={13} />
           <span>Upload Audio File</span>

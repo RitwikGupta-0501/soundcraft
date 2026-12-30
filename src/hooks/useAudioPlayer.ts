@@ -129,13 +129,20 @@ export function useAudioPlayer() {
     [stop]
   );
 
+  const decodeArrayBuffer = useCallback(
+    async (data: ArrayBuffer): Promise<AudioBuffer> => {
+      const ctx = ensureAudioContext();
+      return await ctx.decodeAudioData(data);
+    },
+    [ensureAudioContext]
+  );
+
   const decodeAudioFile = useCallback(
     async (file: File): Promise<AudioBuffer> => {
       const arrayBuf = await file.arrayBuffer();
-      const ctx = ensureAudioContext();
-      return await ctx.decodeAudioData(arrayBuf);
+      return await decodeArrayBuffer(arrayBuf);
     },
-    [ensureAudioContext]
+    [decodeArrayBuffer]
   );
 
   // Zero-GC frame reader invoked by the Three.js rAF loop
@@ -202,6 +209,7 @@ export function useAudioPlayer() {
     togglePlay,
     seek,
     setBuffer,
+    decodeArrayBuffer,
     decodeAudioFile,
     getLiveFrame,
     activeBufferRef,

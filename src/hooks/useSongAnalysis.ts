@@ -98,57 +98,68 @@ export function useSongAnalysis({
     [onWorldReady]
   );
 
-  const uploadFile = useCallback(
-    async (file: File) => {
+  const loadAudioBuffer = useCallback(
+    async (buf: AudioBuffer, title: string, knownArtist = '', fullDurationSec?: number) => {
       setIsAnalyzing(true);
       setGeminiStatus('idle');
       setGeminiError('');
       setLyricsStatus('idle');
       setLyrics('');
       setSyncedLyrics([]);
-
-      const parsed = parseArtistTitle(file.name);
-      const displayTitle = parsed.title || file.name.replace(/\.[^.]+$/, '');
-      setTrackTitle(displayTitle);
-      setArtist(parsed.artist);
+      setTrackTitle(title);
+      setArtist(knownArtist);
 
       try {
-        const buf = await decodeAudioFile(file);
         onBufferReady(buf);
 
-        // Stage 1: Analyze song acoustics + generate pure TerrainField
-        const dna = await analyzeSong(buf, displayTitle, parsed.artist);
+        const dna = await analyzeSong(buf, title, knownArtist);
+        // Use full track duration for Gemini weatherTimeline when loading a 30s preview
+        if (fullDurationSec && fullDurationSec > dna.duration) {
+          dna.duration = fullDurationSec;
+        }
         const terrain = generateTerrain(dna);
         dnaRef.current = dna;
         terrainRef.current = terrain;
 
-        // Render immediately with acoustic overlay while LRCLIB + Gemini run
         const initialWorld = applyOverlay(terrain, dna);
         setCurrentWorld(initialWorld);
         onWorldReady(initialWorld);
         setIsAnalyzing(false);
 
-        // Fetch lyrics from LRCLIB first (so Gemini receives them!)
         let fetchedLyrics = '';
         setLyricsStatus('searching');
-        const found = await fetchLyricsFromLRCLIB(displayTitle, parsed.artist, buf.duration);
+        const found = await fetchLyricsFromLRCLIB(title, knownArtist, fullDurationSec ?? buf.duration);
         if (found) {
           fetchedLyrics = found.plainLyrics;
           setLyrics(found.plainLyrics);
           setSyncedLyrics(found.syncedLyrics);
           if (found.matchedArtist) setArtist(found.matchedArtist);
           if (found.matchedTitle) setTrackTitle(found.matchedTitle);
-          dna.artist = found.matchedArtist || parsed.artist;
-          dna.trackTitle = found.matchedTitle || displayTitle;
+          dna.artist = found.matchedArtist || knownArtist;
+          dna.trackTitle = found.matchedTitle || title;
           setLyricsStatus('found');
         } else {
           setLyricsStatus('not-found');
         }
 
-        // Stage 2: Dress the exact generated terrain with Gemini overlay
         if (geminiConfig.apiKey.trim()) {
           await runGeminiOverlay(terrain, dna, fetchedLyrics, geminiConfig);
         }
+      } catch {
+        setIsAnalyzing(false);
+      }
+    },
+    [geminiConfig, onBufferReady, onWorldReady, runGeminiOverlay]
+  );
+
+  const uploadFile = useCallback(
+    async (file: File) => {
+      const parsed = parseArtistTitle(file.name);
+      const displayTitle = parsed.title || file.name.replace(/\.[^.]+$/, '');
+      setIsAnalyzing(true);
+      try {
+        const buf = await decodeAudioFile(file);
+        await loadAudioBuffer(buf, displayTitle, parsed.artist);
       } catch {
         setIsAnalyzing(false);
         setTrackTitle('');
@@ -157,7 +168,7 @@ export function useSongAnalysis({
         );
       }
     },
-    [decodeAudioFile, geminiConfig, onBufferReady, onWorldReady, runGeminiOverlay]
+    [decodeAudioFile, loadAudioBuffer]
   );
 
   const fetchLyricsManually = useCallback(
@@ -210,6 +221,7 @@ export function useSongAnalysis({
     geminiConfig,
     setGeminiConfig,
     currentWorld,
+    loadAudioBuffer,
     uploadFile,
     fetchLyricsManually,
     regenerateOverlay,

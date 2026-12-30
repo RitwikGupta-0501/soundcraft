@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
+import { fetchPreviewAudioBuffer, SongSearchResult } from './audio/itunes';
 import { DebugGallery } from './components/DebugGallery';
 import { LandmarkPins } from './components/LandmarkPins';
 import { MapOverlays } from './components/MapOverlays';
@@ -8,6 +9,7 @@ import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { useSongAnalysis } from './hooks/useSongAnalysis';
+import { useTabCapture } from './hooks/useTabCapture';
 import { ProjectedLandmark, ProjectedRegion, SoundcraftEngine } from './render/SoundcraftEngine';
 import { QualityMode, ViewMode, WorldMap } from './types';
 
@@ -47,6 +49,25 @@ function SoundcraftMain() {
     onBufferReady: player.setBuffer,
     decodeAudioFile: player.decodeAudioFile,
   });
+
+  const tabCapture = useTabCapture({
+    decodeArrayBuffer: player.decodeArrayBuffer,
+    onCaptured: async (buf, suggestedTitle) => {
+      await analysis.loadAudioBuffer(buf, suggestedTitle, '');
+    },
+  });
+
+  const handleSelectSearchResult = useCallback(
+    async (song: SongSearchResult) => {
+      try {
+        const buf = await fetchPreviewAudioBuffer(song.previewUrl, player.decodeArrayBuffer);
+        await analysis.loadAudioBuffer(buf, song.title, song.artist, song.fullDurationSec);
+      } catch {
+        alert('Could not load preview audio for that song.');
+      }
+    },
+    [analysis, player.decodeArrayBuffer]
+  );
 
   useEffect(() => {
     const host = canvasHostRef.current;
@@ -167,8 +188,15 @@ function SoundcraftMain() {
         geminiConfig={analysis.geminiConfig}
         geminiStatus={analysis.geminiStatus}
         geminiError={analysis.geminiError}
+        captureState={tabCapture.state}
+        captureElapsed={tabCapture.elapsedSec}
+        captureMax={tabCapture.maxSeconds}
+        captureError={tabCapture.error}
         onToggleOpen={setShowSidebar}
         onUploadFile={(file) => void analysis.uploadFile(file)}
+        onSelectSearchResult={(song) => void handleSelectSearchResult(song)}
+        onStartCapture={() => void tabCapture.startCapture()}
+        onStopCapture={tabCapture.stopCapture}
         onArtistChange={analysis.setArtist}
         onTrackTitleChange={analysis.setTrackTitle}
         onLyricsChange={analysis.setLyrics}
