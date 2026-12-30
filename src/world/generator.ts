@@ -1,5 +1,14 @@
-import { AudioDNA, Landmark, LandmarkKind, PropPlacement, RegionLabel, WorldMap } from '../types';
-import { fbm2D, mulberry32, ridgedFbm2D } from './noise';
+import {
+  AudioDNA,
+  HeroFormation,
+  HeroFormationKind,
+  Landmark,
+  LandmarkKind,
+  PropPlacement,
+  RegionLabel,
+  WorldMap,
+} from '../types';
+import { mulberry32, Simplex2D } from './noise';
 import { selectPalette, selectWeather } from './palettes';
 
 export const BIOME_INDEX = {
@@ -26,40 +35,46 @@ const BIOME_LABELS = [
   'Volcanic Ridge',
 ];
 
-function sampleTimeline(dna: AudioDNA, t: number): { energy: number; bass: number; treble: number } {
-  const tl = dna.timeline;
-  if (tl.length === 0) return { energy: 0.5, bass: 0.5, treble: 0.5 };
-  const f = Math.max(0, Math.min(1, t)) * (tl.length - 1);
-  const i0 = Math.floor(f);
-  const i1 = Math.min(tl.length - 1, i0 + 1);
-  const a = f - i0;
-  return {
-    energy: tl[i0].energy * (1 - a) + tl[i1].energy * a,
-    bass: tl[i0].bass * (1 - a) + tl[i1].bass * a,
-    treble: tl[i0].treble * (1 - a) + tl[i1].treble * a,
-  };
-}
-
-function classifyBiome(
+function classifyWhittakerBiome(
   h: number,
   seaLevel: number,
-  dna: AudioDNA,
-  localMoisture: number
+  moisture: number,
+  isVolcanicMood: boolean
 ): number {
-  if (h < seaLevel - 0.08) return BIOME_INDEX.deep_water;
+  if (h < seaLevel - 0.085) return BIOME_INDEX.deep_water;
   if (h < seaLevel) return BIOME_INDEX.shallow_water;
-  if (h < seaLevel + 0.045) return BIOME_INDEX.sand;
+  if (h < seaLevel + 0.04) return BIOME_INDEX.sand;
 
-  const isVolcanic = dna.arousal > 0.62 && dna.valence < 0.48 && dna.bass > 0.52;
   if (h > 0.78) {
-    return isVolcanic ? BIOME_INDEX.volcanic : BIOME_INDEX.snow;
+    return isVolcanicMood ? BIOME_INDEX.volcanic : BIOME_INDEX.snow;
   }
-  if (h > 0.64) {
-    return isVolcanic && dna.grit > 0.42 ? BIOME_INDEX.volcanic : BIOME_INDEX.rock;
+  if (h > 0.63) {
+    return isVolcanicMood && moisture < 0.56 ? BIOME_INDEX.volcanic : BIOME_INDEX.rock;
   }
-  if (h > 0.49) return BIOME_INDEX.highland;
-  if (localMoisture > 0.46 - dna.bass * 0.14) return BIOME_INDEX.forest;
-  return BIOME_INDEX.meadow;
+  if (h > 0.48) {
+    return moisture > 0.52 ? BIOME_INDEX.forest : BIOME_INDEX.highland;
+  }
+  return moisture > 0.47 ? BIOME_INDEX.forest : BIOME_INDEX.meadow;
+}
+
+function chooseHeroKind(dna: AudioDNA): { kind: HeroFormationKind; name: string } {
+  const tags = dna.tags.join(' ').toLowerCase();
+  const title = dna.worldTitle.toLowerCase();
+
+  // Lyric/theme hints can influence the centerpiece too
+  if (tags.includes('volcanic') || title.includes('caldera') || title.includes('obsidian')) {
+    return { kind: 'volcano', name: 'Active Caldera' };
+  }
+  if (dna.arousal >= 0.56 && dna.valence < 0.5) {
+    return { kind: 'volcano', name: 'Volcanic Crater' };
+  }
+  if (dna.arousal >= 0.56 && dna.valence >= 0.5) {
+    return { kind: 'crystal_spire', name: 'Crystal Spire' };
+  }
+  if (dna.arousal < 0.56 && dna.valence < 0.5) {
+    return { kind: 'sunken_arch', name: 'Sunken Arch' };
+  }
+  return { kind: 'alpine_sanctuary', name: 'Alpine Sanctuary' };
 }
 
 function pickLandmarkKind(index: number, h: number, seaLevel: number, dna: AudioDNA): LandmarkKind {
@@ -71,28 +86,32 @@ function pickLandmarkKind(index: number, h: number, seaLevel: number, dna: Audio
 
 export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
   const rand = mulberry32(dna.seed);
+  const elevNoise = new Simplex2D(dna.seed);
+  const ridgeNoise = new Simplex2D(dna.seed + 409);
+  const warpNoiseX = new Simplex2D(dna.seed + 71);
+  const warpNoiseZ = new Simplex2D(dna.seed + 193);
+  const moistureNoise = new Simplex2D(dna.seed + 911);
+
   const heights = new Float32Array(resolution * resolution);
   const biomes = new Uint8Array(resolution * resolution);
   const palette = selectPalette(dna);
   const weather = selectWeather(dna);
 
-  const seaLevel = 0.24 + (0.5 - dna.energy) * 0.14 + (rand() - 0.5) * 0.08;
-  const jagged = 0.25 + dna.grit * 0.55 + Math.max(0, dna.bpm - 85) / 160;
-  const noiseScale = 2.4 + dna.arousal * 1.9 + rand() * 0.9;
-  const elevationScale = 0.95 + dna.energy * 0.8 + dna.arousal * 0.4;
+  // Pure noise parameters driven directly by song DNA
+  const frequency = 1.9 + dna.arousal * 1.45 + Math.max(0, dna.bpm - 75) / 150;
+  const octaves = Math.max(4, Math.min(7, Math.round(4 + dna.grit * 2.4 + dna.arousal * 0.8)));
+  const persistence = 0.44 + dna.grit * 0.14;
+  const ridgeWeight = 0.18 + dna.energy * 0.34 + dna.grit * 0.28;
+  const domainWarp = 0.18 + dna.danceability * 0.28 + dna.brightness * 0.12;
+  const redistribution = 0.85 + (1 - dna.energy) * 0.55; // lower = fuller continents, higher = sharper peaks
+  const seaLevel = 0.31 + (0.5 - dna.energy) * 0.12;
+  const elevationScale = 0.95 + dna.energy * 0.78 + dna.arousal * 0.38;
 
-  // Choose a distinct landmass archetype deterministically per song
-  const archetypePick = dna.seed % 4;
-  // 0: Archipelago, 1: Twin Peaks, 2: Crescent Atoll, 3: Ridge Continent
-  const angleOffset = rand() * Math.PI * 2;
-  const cosA = Math.cos(angleOffset);
-  const sinA = Math.sin(angleOffset);
-  const stretchX = 0.9 + rand() * 0.55;
-  const stretchZ = 0.9 + rand() * 0.55;
-  const warpStrength = 0.28 + rand() * 0.22;
-  const offX = (rand() - 0.5) * 0.14;
-  const offZ = (rand() - 0.5) * 0.14;
+  // Offset noise sampling window uniquely per song
+  const offsetX = (rand() - 0.5) * 40;
+  const offsetZ = (rand() - 0.5) * 40;
 
+  const isVolcanicMood = dna.arousal > 0.58 && dna.valence < 0.5;
   const biomeCounts = new Uint32Array(BIOME_LABELS.length);
 
   for (let gz = 0; gz < resolution; gz++) {
@@ -102,63 +121,99 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
       const vx = gx / (resolution - 1);
       const nx = vx - 0.5;
 
-      // Rotated & warped coordinates for wild, unique coastlines
-      const rx = (nx - offX) * cosA - (nz - offZ) * sinA;
-      const rz = (nx - offX) * sinA + (nz - offZ) * cosA;
-      const warpX = (fbm2D(vx * 3.2, vz * 3.2, dna.seed + 71, 3) - 0.5) * warpStrength;
-      const warpZ = (fbm2D(vx * 3.2, vz * 3.2, dna.seed + 193, 3) - 0.5) * warpStrength;
+      // Domain-warped 2D Simplex coordinates for organic swirling coastlines
+      const wx = (warpNoiseX.fbm(vx * 2.4 + offsetX, vz * 2.4 + offsetZ, 3) - 0.5) * domainWarp;
+      const wz = (warpNoiseZ.fbm(vx * 2.4 + offsetX, vz * 2.4 + offsetZ, 3) - 0.5) * domainWarp;
 
-      const base = fbm2D(
-        (vx + warpX) * noiseScale,
-        (vz + warpZ) * noiseScale,
-        dna.seed,
-        5
-      );
-      const ridge = ridgedFbm2D(
-        (vx + warpX * 0.6) * (noiseScale * 1.25),
-        (vz + warpZ * 0.6) * (noiseScale * 1.25),
-        dna.seed + 409,
-        4
-      );
+      const sx = (vx + wx) * frequency + offsetX;
+      const sz = (vz + wz) * frequency + offsetZ;
 
-      // Shape envelope varies dramatically by archetype
-      let envelope = 0;
-      const dist = Math.hypot((rx + warpX * 0.5) * stretchX, (rz + warpZ * 0.5) * stretchZ);
-      if (archetypePick === 0) {
-        // Archipelago: wide low falloff so noise carves multiple distinct islands
-        const outer = Math.max(0, 1 - Math.pow(dist / 0.52, 2.0));
-        const cluster = fbm2D(vx * 3.6, vz * 3.6, dna.seed + 777, 2);
-        envelope = outer * (0.45 + cluster * 0.9);
-      } else if (archetypePick === 1) {
-        // Twin Peaks: two separated landmasses / summits
-        const d1 = Math.hypot((rx + 0.17 + warpX * 0.3) * 1.25, (rz - 0.05 + warpZ * 0.3) * 1.15);
-        const d2 = Math.hypot((rx - 0.17 + warpX * 0.3) * 1.25, (rz + 0.06 + warpZ * 0.3) * 1.15);
-        const e1 = Math.max(0, 1 - Math.pow(d1 / 0.34, 1.9));
-        const e2 = Math.max(0, 1 - Math.pow(d2 / 0.32, 1.9));
-        envelope = Math.max(e1, e2);
-      } else if (archetypePick === 2) {
-        // Crescent Atoll: lagoon carved inside a curved ring
-        const ring = Math.max(0, 1 - Math.abs(dist - 0.25) / 0.19);
-        const gap = 0.55 + 0.45 * Math.cos(Math.atan2(rz, rx) - angleOffset);
-        envelope = ring * (0.55 + 0.55 * gap);
-      } else {
-        // Ridge Continent: elongated spine with sharp fjords
-        const spine = Math.max(0, 1 - Math.pow(Math.hypot(rx * 0.85, rz * 1.55) / 0.46, 1.8));
-        envelope = spine;
-      }
+      const base = elevNoise.fbm(sx, sz, octaves, 2.04, persistence);
+      const ridge = ridgeNoise.ridgedFbm(sx * 1.15, sz * 1.15, Math.max(3, octaves - 1), 2.08, persistence);
 
-      // Song timeline shapes height across X axis (intro -> peaks -> outro)
-      const timelineSample = sampleTimeline(dna, vx);
-      const timelineBoost = (timelineSample.energy - 0.42) * 0.36 + (timelineSample.bass - 0.45) * 0.12;
+      const blended = base * (1 - ridgeWeight) + ridge * ridgeWeight;
+      const redistributed = Math.pow(Math.max(0, blended), redistribution);
 
-      const combined = base * (1 - jagged * 0.48) + ridge * (jagged * 0.48);
-      const h = Math.max(0, Math.min(1, envelope * (0.14 + combined * 1.05 + timelineBoost)));
+      // Gentle circular edge falloff so oceans always frame the world naturally
+      const edgeDist = Math.hypot(nx, nz) * 2.0;
+      const mask = 1 - Math.pow(Math.min(1, edgeDist), 2.6);
+
+      const h = Math.max(0, Math.min(1, redistributed * (0.35 + 0.92 * mask) + (mask * 0.14 - 0.08)));
 
       const idx = gz * resolution + gx;
       heights[idx] = h;
+    }
+  }
 
-      const moisture = fbm2D(vx * 4.2, vz * 4.2, dna.seed + 911, 3);
-      const biome = classifyBiome(h, seaLevel, dna, moisture);
+  // Pick hero formation symbolizing the song's energy & mood
+  const heroChoice = chooseHeroKind(dna);
+  // Find best natural anchor (highest peak for volcano/spire/sanctuary, scenic cove for sunken arch)
+  let heroX = 0;
+  let heroZ = 0;
+  let heroH = heroChoice.kind === 'sunken_arch' ? 999 : -1;
+
+  for (let gz = Math.floor(resolution * 0.24); gz < resolution * 0.76; gz += 2) {
+    for (let gx = Math.floor(resolution * 0.24); gx < resolution * 0.76; gx += 2) {
+      const h = heights[gz * resolution + gx];
+      if (heroChoice.kind === 'sunken_arch') {
+        const score = Math.abs(h - (seaLevel + 0.015));
+        if (score < heroH) {
+          heroH = score;
+          heroX = gx / (resolution - 1) - 0.5;
+          heroZ = gz / (resolution - 1) - 0.5;
+        }
+      } else if (h > heroH) {
+        heroH = h;
+        heroX = gx / (resolution - 1) - 0.5;
+        heroZ = gz / (resolution - 1) - 0.5;
+      }
+    }
+  }
+
+  // Sculpt real terrain around the hero centerpiece (e.g., cratered volcano cone!)
+  const craterRadius = 0.16;
+  for (let gz = 0; gz < resolution; gz++) {
+    const nz = gz / (resolution - 1) - 0.5;
+    for (let gx = 0; gx < resolution; gx++) {
+      const nx = gx / (resolution - 1) - 0.5;
+      const d = Math.hypot(nx - heroX, nz - heroZ);
+      const idx = gz * resolution + gx;
+
+      if (heroChoice.kind === 'volcano' && d < craterRadius) {
+        const u = d / craterRadius;
+        if (u < 0.34) {
+          // Depressed glowing caldera pit inside the rim
+          const pit = 0.62 + (u / 0.34) * 0.24;
+          heights[idx] = Math.max(heights[idx], pit);
+        } else {
+          // Dramatic sloped volcanic cone peaking at the rim
+          const rim = 1 - (u - 0.34) / 0.66;
+          heights[idx] = Math.max(heights[idx], heights[idx] * (1 - rim * 0.7) + 0.94 * rim * 0.88);
+        }
+      } else if (heroChoice.kind === 'crystal_spire' && d < 0.13) {
+        const lift = Math.pow(1 - d / 0.13, 1.4) * 0.34;
+        heights[idx] = Math.min(1, heights[idx] + lift);
+      } else if (heroChoice.kind === 'alpine_sanctuary' && d < 0.11) {
+        // Flatten a serene alpine terrace plateau
+        const blend = Math.pow(1 - d / 0.11, 1.6) * 0.7;
+        const target = Math.max(seaLevel + 0.26, heights[idx]);
+        heights[idx] = heights[idx] * (1 - blend) + target * blend;
+      }
+    }
+  }
+
+  // Classify Whittaker biomes (Elevation x Moisture)
+  for (let gz = 0; gz < resolution; gz++) {
+    const vz = gz / (resolution - 1);
+    for (let gx = 0; gx < resolution; gx++) {
+      const vx = gx / (resolution - 1);
+      const idx = gz * resolution + gx;
+      const h = heights[idx];
+      const moisture = Math.max(
+        0,
+        Math.min(1, moistureNoise.fbm(vx * 3.1 + offsetX * 0.5, vz * 3.1 + offsetZ * 0.5, 4) + (dna.bass - 0.45) * 0.28)
+      );
+      const biome = classifyWhittakerBiome(h, seaLevel, moisture, isVolcanicMood);
       biomes[idx] = biome;
       if (biome >= 2) biomeCounts[biome]++;
     }
@@ -174,27 +229,35 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
     }
   }
 
-  // Sample height helper at normalized [-0.5..0.5]
   const sampleH = (nx: number, nz: number): number => {
     const gx = Math.max(0, Math.min(resolution - 1, Math.round((nx + 0.5) * (resolution - 1))));
     const gz = Math.max(0, Math.min(resolution - 1, Math.round((nz + 0.5) * (resolution - 1))));
     return heights[gz * resolution + gx];
   };
 
-  // Place landmarks aligned to musical peak timestamps along the island
+  const hero: HeroFormation = {
+    kind: heroChoice.kind,
+    name: heroChoice.name,
+    x: heroX,
+    z: heroZ,
+    height: sampleH(heroX, heroZ),
+  };
+
+  // Place landmarks aligned to musical peak timestamps
   const landmarks: Landmark[] = dna.peaks.slice(0, 6).map((peak, i) => {
     const targetX = -0.34 + peak.t * 0.68;
     let bestX = targetX;
-    let bestZ = (rand() - 0.5) * 0.36;
+    let bestZ = (rand() - 0.5) * 0.38;
     let bestScore = -999;
 
-    for (let attempt = 0; attempt < 28; attempt++) {
-      const cx = targetX + (rand() - 0.5) * 0.14;
-      const cz = (rand() - 0.5) * 0.44;
-      if (Math.hypot(cx, cz) > 0.41) continue;
+    for (let attempt = 0; attempt < 32; attempt++) {
+      const cx = targetX + (rand() - 0.5) * 0.16;
+      const cz = (rand() - 0.5) * 0.48;
+      if (Math.hypot(cx, cz) > 0.42) continue;
+      if (Math.hypot(cx - hero.x, cz - hero.z) < 0.095) continue;
       const ch = sampleH(cx, cz);
       if (ch < seaLevel + 0.025) continue;
-      const score = ch * 1.4 - Math.abs(cx - targetX) * 2.2;
+      const score = ch * 1.4 - Math.abs(cx - targetX) * 2.0;
       if (score > bestScore) {
         bestScore = score;
         bestX = cx;
@@ -203,13 +266,10 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
     }
 
     const h = sampleH(bestX, bestZ);
-    const kind = pickLandmarkKind(i, h, seaLevel, dna);
-    const name = dna.landmarkNames[i] ?? peak.label;
-
     return {
       id: `lm-${i}-${dna.level}`,
-      kind,
-      name,
+      kind: pickLandmarkKind(i, h, seaLevel, dna),
+      name: dna.landmarkNames[i] ?? peak.label,
       x: bestX,
       z: bestZ,
       height: h,
@@ -219,7 +279,7 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
     };
   });
 
-  // Trace one downhill river from highest interior point
+  // Trace one downhill river from high interior point toward the sea
   let peakX = 0;
   let peakZ = 0;
   let peakH = 0;
@@ -256,7 +316,6 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
       }
     }
     if (bestNx === rx && bestNz === rz) {
-      // Push gently outward toward the sea when hitting a flat local pocket
       const mag = Math.hypot(rx, rz) || 0.01;
       rx += (rx / mag) * step * 1.9 + (rand() - 0.5) * step * 1.2;
       rz += (rz / mag) * step * 1.9 + (rand() - 0.5) * step * 1.2;
@@ -266,7 +325,7 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
     }
   }
 
-  // Scatter instanced props efficiently (1 draw call per kind!)
+  // Scatter instanced props (keeping hero & landmark radii clear)
   const props: PropPlacement[] = [];
   const targetProps = 420;
   for (let i = 0; i < targetProps * 3 && props.length < targetProps; i++) {
@@ -278,8 +337,7 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
     const biome = biomes[idx];
     const h = heights[idx];
     if (h < seaLevel + 0.03) continue;
-
-    // Keep clear radius around landmarks
+    if (Math.hypot(hero.x - px, hero.z - pz) < 0.095) continue;
     if (landmarks.some((l) => Math.hypot(l.x - px, l.z - pz) < 0.045)) continue;
 
     if (biome === BIOME_INDEX.forest || biome === BIOME_INDEX.meadow) {
@@ -315,7 +373,7 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
     }
   }
 
-  // Compute 3 non-overlapping cartographic region labels across elevation bands
+  // 3 non-overlapping cartographic region labels across elevation bands
   const regionNames =
     dna.regionNames.length >= 3
       ? dna.regionNames
@@ -343,7 +401,6 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
     if (count === 0) return;
     let rx = sumX / count;
     let rz = sumZ / count;
-    // Nudge slightly apart if too close to another region label
     for (const other of regions) {
       const d = Math.hypot(rx - other.x, rz - other.z);
       if (d < 0.22) {
@@ -371,6 +428,7 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
     palette,
     weather,
     landmarks,
+    hero,
     regions,
     props,
     dominantBiome: BIOME_LABELS[domIdx],

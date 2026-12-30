@@ -28,6 +28,20 @@ export type LandmarkKind =
   | 'observatory'
   | 'campfire';
 
+export type HeroFormationKind =
+  | 'volcano'
+  | 'crystal_spire'
+  | 'sunken_arch'
+  | 'alpine_sanctuary';
+
+export interface HeroFormation {
+  kind: HeroFormationKind;
+  name: string;
+  x: number;
+  z: number;
+  height: number;
+}
+
 export interface SyncedLyricLine {
   time: number;
   text: string;
@@ -181,6 +195,8 @@ export interface WorldMap {
   weather: WeatherType;
   /** Placed landmarks tied to song timestamps */
   landmarks: Landmark[];
+  /** Signature centerpiece formation symbolizing the song's energy & mood */
+  hero: HeroFormation;
   /** Named cartographic regions */
   regions: RegionLabel[];
   /** Instanced prop placements */
