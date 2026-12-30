@@ -209,33 +209,34 @@ export function buildWorldFromSpec(
 
   // Pass 2: Evaluate Minecraft-style piecewise splines shaped by WorldSpec (E, R, biome)
   const intensity = Math.max(0, Math.min(1, meanE * 0.6 + meanR * 0.25 + meanA * 0.15));
-  const contLift = 0.04 + meanE * 0.34;
+  const contLift = 0.04 + meanE * 0.28;
+  const reliefScale = 0.35 + meanE * 0.65;
   const contSpline: ReadonlyArray<[number, number]> = [
-    [0.0, 0.02 + contLift * 0.15],
-    [0.24, 0.12 + contLift * 0.35],
-    [0.42, 0.22 + contLift * 0.55],
-    [0.65, 0.34 + contLift * 0.85],
-    [0.85, 0.52 + contLift * 0.95],
-    [1.0, 0.66 + contLift],
+    [0.0, 0.04],
+    [0.24, 0.04 + 0.08 * reliefScale + contLift * 0.2],
+    [0.42, 0.04 + 0.16 * reliefScale + contLift * 0.35],
+    [0.65, 0.04 + 0.26 * reliefScale + contLift * 0.55],
+    [0.85, 0.04 + 0.38 * reliefScale + contLift * 0.72],
+    [1.0, 0.04 + 0.48 * reliefScale + contLift * 0.85],
   ];
 
   // Low R -> mostly flat plains/rolling hills; high R -> sharp jagged ranges
-  const flatThreshold = Math.min(0.86, 0.28 + meanR * 0.48 + peakBoost);
-  const sharpBoost = (0.28 + meanR * 1.35 + peakBoost) * biomeDef.heightScale;
+  const flatThreshold = Math.min(0.86, 0.24 + meanR * 0.5 + peakBoost);
+  const sharpBoost = (0.14 + meanR * 1.15 + peakBoost) * biomeDef.heightScale;
   const eroSpline: ReadonlyArray<[number, number]> = [
-    [0.0, 1.15 * sharpBoost],
-    [flatThreshold * 0.5, 0.72 * sharpBoost],
-    [flatThreshold, 0.3 * sharpBoost],
-    [Math.min(0.95, flatThreshold + 0.16), 0.1 * biomeDef.heightScale],
-    [1.0, 0.03 * biomeDef.heightScale],
+    [0.0, 1.1 * sharpBoost],
+    [flatThreshold * 0.5, 0.68 * sharpBoost],
+    [flatThreshold, 0.26 * sharpBoost],
+    [Math.min(0.95, flatThreshold + 0.16), 0.08 * biomeDef.heightScale],
+    [1.0, 0.02 * biomeDef.heightScale],
   ];
 
   const pvSpline: ReadonlyArray<[number, number]> = [
-    [0.0, -0.09],
-    [0.26, -0.02],
-    [0.46, 0.02],
-    [0.72, 0.22 + intensity * 0.1],
-    [1.0, 0.44 + meanR * 0.24],
+    [0.0, -0.07],
+    [0.26, -0.015],
+    [0.46, 0.015],
+    [0.72, 0.18 + intensity * 0.12],
+    [1.0, 0.34 + meanR * 0.32],
   ];
 
   const h = new Float32Array(totalCells);
