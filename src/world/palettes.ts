@@ -89,25 +89,25 @@ export const PALETTES: Record<string, ColorPalette> = {
 };
 
 export function selectPalette(dna: AudioDNA): ColorPalette {
-  if (dna.arousal >= 0.64 && dna.valence < 0.44 && dna.grit >= 0.45) {
+  if (dna.arousal >= 0.68 && dna.valence < 0.34 && dna.grit >= 0.45) {
     return PALETTES.volcanicStorm;
   }
-  if (dna.arousal >= 0.56 && dna.valence < 0.48) {
+  if (dna.arousal >= 0.58 && dna.valence < 0.38) {
     return PALETTES.neonDusk;
   }
-  if (dna.arousal >= 0.56 && dna.valence >= 0.54) {
-    return PALETTES.sunbreakAlpine;
-  }
-  if (dna.valence < 0.48) {
+  if (dna.valence < 0.35) {
     return PALETTES.twilightAtoll;
+  }
+  if (dna.arousal >= 0.55 && dna.brightness >= 0.5) {
+    return PALETTES.sunbreakAlpine;
   }
   return PALETTES.goldenCoast;
 }
 
 export function selectWeather(dna: AudioDNA): WeatherType {
-  if (dna.arousal >= 0.66 && dna.grit >= 0.5) return 'storm';
-  if (dna.brightness >= 0.68 && dna.valence >= 0.62 && dna.energy < 0.62) return 'snow';
-  if (dna.arousal >= 0.54 && dna.valence < 0.46) return 'rain';
-  if (dna.valence < 0.46) return 'mist';
+  if (dna.arousal >= 0.68 && dna.grit >= 0.52) return 'storm';
+  if (dna.brightness >= 0.68 && dna.valence >= 0.6 && dna.energy < 0.6) return 'snow';
+  if (dna.arousal >= 0.56 && dna.valence < 0.38) return 'rain';
+  if (dna.valence < 0.38) return 'mist';
   return 'clear';
 }

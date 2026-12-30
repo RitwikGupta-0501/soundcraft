@@ -102,9 +102,10 @@ export function generateTerrain(dna: AudioDNA, resolution = 112): TerrainField {
     }
   }
 
-  // Pass 2: Full [0..1] normalization + gentle outer ocean fade
+  // Pass 2: Full [0..1] normalization + NOISE-WARPED irregular ocean boundary (never circular!)
   const heights = new Float32Array(resolution * resolution);
   const rawSpan = Math.max(0.0001, maxRaw - minRaw);
+  const maskNoise = new Simplex2D(dna.seed + 557);
   let landCells = 0;
   let maxHeight = 0;
 
@@ -118,8 +119,14 @@ export function generateTerrain(dna: AudioDNA, resolution = 112): TerrainField {
 
       const norm = (rawNoise[idx] - minRaw) / rawSpan;
       const shaped = Math.pow(Math.max(0, norm), redistribution);
-      const edgeDist = Math.hypot(nx, nz) * 2.0;
-      const edgeFade = edgeDist < 0.62 ? 1.0 : Math.max(0, 1 - Math.pow((edgeDist - 0.62) / 0.38, 1.8));
+
+      // Rotate & noise-warp the edge distance so coastlines form wild bays, straits & peninsulas
+      const rx = nx * cosG - nz * sinG;
+      const rz = nx * sinG + nz * cosG;
+      const aniso = Math.hypot(rx * 1.15, rz * 0.85) * 2.0;
+      const edgeWarp = (maskNoise.fbm(vx * 3.0 + offsetX * 0.25, vz * 3.0 + offsetZ * 0.25, 3) - 0.5) * 0.62;
+      const edgeDist = Math.max(0, aniso + edgeWarp);
+      const edgeFade = edgeDist < 0.52 ? 1.0 : Math.max(0, 1 - Math.pow((edgeDist - 0.52) / 0.52, 1.55));
       const h = Math.max(0, Math.min(1, shaped * edgeFade));
       heights[idx] = h;
       if (h > seaLevel) landCells++;

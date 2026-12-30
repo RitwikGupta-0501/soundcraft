@@ -260,14 +260,15 @@ export function applyOverlay(
         kind: 'rock',
       });
     } else if (biome === BIOME_INDEX.volcanic || biome === BIOME_INDEX.snow) {
-      if (rand() > 0.25) continue;
+      if (rand() > 0.28) continue;
+      // Only scatter glowing crystals when the world actually features a crystal centerpiece
       props.push({
         x: px,
         y: h,
         z: pz,
-        scale: 0.7 + rand() * 0.75,
+        scale: 0.65 + rand() * 0.7,
         rotation: rand() * Math.PI * 2,
-        kind: 'crystal',
+        kind: hero?.kind === 'crystal_spire' ? 'crystal' : 'rock',
       });
     }
   }

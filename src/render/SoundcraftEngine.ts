@@ -706,9 +706,16 @@ export class SoundcraftEngine {
     }
     this.lightningFlash = Math.max(0, this.lightningFlash - dt * 3.8);
 
-    // Smoothly shift sky darkness & sun intensity with live song pace/intensity
-    const storminess = audio.playing ? Math.max(0, Math.min(1, (sectionIntensity - 0.35) * 0.9)) : 0;
-    this.currentSkyColor.copy(this.baseSkyColor).lerp(this.stormSkyColor, storminess * 0.48);
+    // Only darken the sky dynamically during storm/rain/ember tracks (keep bright worlds bright!)
+    const isDarkWeather =
+      this.currentWorld?.weather === 'storm' ||
+      this.currentWorld?.weather === 'rain' ||
+      this.currentWorld?.weather === 'embers';
+    const storminess =
+      audio.playing && isDarkWeather
+        ? Math.max(0, Math.min(1, (sectionIntensity - 0.42) * 0.85))
+        : 0;
+    this.currentSkyColor.copy(this.baseSkyColor).lerp(this.stormSkyColor, storminess * 0.42);
     if (this.lightningFlash > 0.02) {
       this.currentSkyColor.lerp(this.scratchColor.set('#dbeafe'), this.lightningFlash * 0.55);
     }
@@ -716,9 +723,9 @@ export class SoundcraftEngine {
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.copy(this.currentSkyColor);
       this.scene.fog.density =
-        this.viewMode === '2d' ? 0.0 : 0.0025 + storminess * 0.0045;
+        this.viewMode === '2d' ? 0.0 : 0.002 + storminess * 0.004;
     }
-    this.sunLight.intensity = 1.65 - storminess * 0.38 + this.lightningFlash * 2.4;
+    this.sunLight.intensity = 1.65 - storminess * 0.32 + this.lightningFlash * 2.4;
 
     // Animate hero centerpiece (volcano lava glow, floating crystal/orb)
     if (this.heroVisual && this.currentWorld?.hero) {
