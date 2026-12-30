@@ -78,16 +78,29 @@ export function createLandmarkMesh(
     beacon.position.y = 1.15 * s;
     group.add(body, crown, beacon);
   } else if (kind === 'ruins') {
-    const left = new THREE.Mesh(new THREE.BoxGeometry(0.12 * s, 0.56 * s, 0.12 * s), stoneMat);
-    left.position.set(-0.18 * s, 0.28 * s, 0);
-    const right = new THREE.Mesh(new THREE.BoxGeometry(0.12 * s, 0.42 * s, 0.12 * s), stoneMat);
-    right.position.set(0.18 * s, 0.21 * s, 0);
-    const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.52 * s, 0.1 * s, 0.14 * s), darkStoneMat);
-    lintel.position.set(-0.02 * s, 0.56 * s, 0);
-    lintel.rotation.z = -0.14;
-    beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.09 * s, 0), accentMat);
-    beacon.position.set(0, 0.22 * s, 0.12 * s);
-    group.add(left, right, lintel, beacon);
+    // Stepped ancient plinth + standing/broken/toppled columns + cracked lintel + rubble
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.72 * s, 0.08 * s, 0.56 * s), darkStoneMat);
+    plinth.position.y = 0.04 * s;
+    const col1 = new THREE.Mesh(new THREE.CylinderGeometry(0.06 * s, 0.07 * s, 0.62 * s, 8), stoneMat);
+    col1.position.set(-0.22 * s, 0.38 * s, -0.1 * s);
+    const col2 = new THREE.Mesh(new THREE.CylinderGeometry(0.06 * s, 0.07 * s, 0.54 * s, 8), stoneMat);
+    col2.position.set(0.06 * s, 0.34 * s, -0.1 * s);
+    const col3Broken = new THREE.Mesh(new THREE.CylinderGeometry(0.06 * s, 0.07 * s, 0.28 * s, 8), stoneMat);
+    col3Broken.position.set(0.24 * s, 0.2 * s, 0.1 * s);
+    const toppled = new THREE.Mesh(new THREE.CylinderGeometry(0.055 * s, 0.065 * s, 0.42 * s, 8), stoneMat);
+    toppled.rotation.z = Math.PI / 2 - 0.12;
+    toppled.rotation.y = 0.4;
+    toppled.position.set(-0.08 * s, 0.09 * s, 0.18 * s);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.42 * s, 0.09 * s, 0.16 * s), stoneMat);
+    lintel.position.set(-0.08 * s, 0.66 * s, -0.1 * s);
+    lintel.rotation.z = -0.18;
+    const rubble1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.07 * s, 0), darkStoneMat);
+    rubble1.position.set(0.22 * s, 0.07 * s, -0.02 * s);
+    const rubble2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.055 * s, 0), stoneMat);
+    rubble2.position.set(-0.28 * s, 0.07 * s, 0.14 * s);
+    beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.075 * s, 0), accentMat);
+    beacon.position.set(0.08 * s, 0.26 * s, 0.12 * s);
+    group.add(plinth, col1, col2, col3Broken, toppled, lintel, rubble1, rubble2, beacon);
   } else if (kind === 'summit') {
     const cairn1 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.2 * s, 0), darkStoneMat);
     cairn1.position.y = 0.14 * s;

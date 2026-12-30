@@ -37,7 +37,8 @@ export type HeroFormationKind =
   | 'giant_tree'
   | 'lighthouse_fort'
   | 'skyline_city'
-  | 'village';
+  | 'village'
+  | 'sunken_city';
 
 export interface HeroFormation {
   kind: HeroFormationKind;

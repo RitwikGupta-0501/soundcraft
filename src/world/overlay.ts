@@ -78,12 +78,13 @@ function chooseHeroOverlay(
     lighthouse_fort: 'Grand Lighthouse',
     skyline_city: 'Skyline District',
     village: 'Harbor Village',
+    sunken_city: 'Sunken City',
   };
 
   if (blueprint) {
     if (blueprint.hero === 'none') return undefined;
     const anchor =
-      blueprint.hero === 'sunken_arch'
+      blueprint.hero === 'sunken_arch' || blueprint.hero === 'sunken_city'
         ? terrain.features.coasts[0] ?? terrain.features.peaks[0]
         : terrain.features.peaks[0] ?? terrain.features.coasts[0];
     if (!anchor) return undefined;

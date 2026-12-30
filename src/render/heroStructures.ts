@@ -159,28 +159,65 @@ export function createHeroStructure(
       group.add(shard);
     }
   } else if (kind === 'sunken_arch') {
-    const arch = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.19, 6, 14, Math.PI), darkStoneMat);
-    arch.position.y = 0.05;
-    arch.castShadow = castShadow;
-    group.add(arch);
-
-    const orbMat = new THREE.MeshStandardMaterial({
-      color: '#93c5fd',
-      emissive: '#3b82f6',
-      emissiveIntensity: 1.5,
-      roughness: 0.2,
+    // Weathered asymmetric ancient sea-arch with carved crest fins, flanking pillars & bioluminescent orb
+    const seaStoneMat = new THREE.MeshStandardMaterial({
+      color: '#4f6473',
+      roughness: 0.88,
+      flatShading: true,
     });
-    core = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), orbMat);
-    core.position.y = 0.55;
+    const mossMat = new THREE.MeshStandardMaterial({
+      color: '#2f6f68',
+      roughness: 0.92,
+      flatShading: true,
+    });
+
+    const archMain = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.2, 7, 16, Math.PI * 1.06), seaStoneMat);
+    archMain.position.y = 0.02;
+    archMain.rotation.z = -0.04;
+    archMain.castShadow = castShadow;
+    group.add(archMain);
+
+    // Sculpted keystone crest & jagged side ribs
+    const keystone = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.34), seaStoneMat);
+    keystone.position.set(0, 1.12, 0);
+    keystone.rotation.z = 0.08;
+    group.add(keystone);
+
+    for (const side of [-1, 1]) {
+      const buttress = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.88, 0.42), seaStoneMat);
+      buttress.position.set(side * 1.02, 0.32, 0);
+      buttress.rotation.z = side * -0.12;
+      buttress.castShadow = castShadow;
+      const flankCol = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.62, 6), mossMat);
+      flankCol.position.set(side * 1.38, 0.22, 0.24);
+      group.add(buttress, flankCol);
+    }
+
+    // Glowing suspended sea-ring + floating orb
+    const orbMat = new THREE.MeshStandardMaterial({
+      color: '#99f6e4',
+      emissive: '#14b8a6',
+      emissiveIntensity: 1.8,
+      roughness: 0.15,
+    });
+    core = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), orbMat);
+    core.position.y = 0.62;
     group.add(core);
 
-    baseGlowIntensity = 12;
-    glowLight = new THREE.PointLight('#60a5fa', baseGlowIntensity, 12, 1.2);
-    glowLight.position.set(0, 0.75, 0);
+    const innerRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.46, 0.035, 6, 18),
+      new THREE.MeshBasicMaterial({ color: '#5eead4', transparent: true, opacity: 0.78 })
+    );
+    innerRing.position.y = 0.62;
+    group.add(innerRing);
+
+    baseGlowIntensity = 16;
+    glowLight = new THREE.PointLight('#2dd4bf', baseGlowIntensity, 14, 1.18);
+    glowLight.position.set(0, 0.78, 0);
     group.add(glowLight);
 
-    const halo = makeGlowSprite(new THREE.Color('#60a5fa'), 2.6, 0.5);
-    halo.position.y = 0.55;
+    const halo = makeGlowSprite(new THREE.Color('#2dd4bf'), 3.4, 0.56);
+    halo.position.y = 0.62;
     group.add(halo);
   } else if (kind === 'citadel') {
     // Fortified hilltop stone keep + 4 corner turrets + warm lit windows
@@ -215,18 +252,54 @@ export function createHeroStructure(
     glowLight.position.set(0, 1.1, 0);
     group.add(glowLight);
   } else if (kind === 'monolith_ring') {
-    const runeMat = new THREE.MeshBasicMaterial({ color: accentColor });
-    for (let i = 0; i < 7; i++) {
-      const ang = (i / 7) * Math.PI * 2;
-      const h = 0.95 + (i % 3) * 0.22;
-      const stone = new THREE.Mesh(new THREE.BoxGeometry(0.26, h, 0.14), darkStoneMat);
-      stone.position.set(Math.cos(ang) * 0.95, h / 2 - 0.08, Math.sin(ang) * 0.95);
-      stone.lookAt(0, h / 2, 0);
-      stone.castShadow = castShadow;
-      group.add(stone);
+    // Stonehenge-style trilithon circle + inner bluestones + central altar + rune core
+    const sarsenMat = new THREE.MeshStandardMaterial({ color: '#78716c', roughness: 0.94, flatShading: true });
+    const blueStoneMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.9, flatShading: true });
+    const trilithons = 5;
+    for (let i = 0; i < trilithons; i++) {
+      const ang = (i / trilithons) * Math.PI * 2;
+      const pivot = new THREE.Group();
+      pivot.rotation.y = ang;
+
+      const leftPillar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.18, 0.18), sarsenMat);
+      leftPillar.position.set(-0.24, 0.54, 1.18);
+      leftPillar.castShadow = castShadow;
+
+      const rightPillar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.14, 0.18), sarsenMat);
+      rightPillar.position.set(0.24, 0.52, 1.18);
+      rightPillar.castShadow = castShadow;
+
+      // Leave one lintel collapsed/tilted for authentic ancient Stonehenge look
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.19, 0.24), sarsenMat);
+      if (i === 3) {
+        lintel.position.set(0.18, 0.1, 1.48);
+        lintel.rotation.set(0.15, 0.3, -0.18);
+      } else {
+        lintel.position.set(0, 1.18, 1.18);
+      }
+      lintel.castShadow = castShadow;
+      pivot.add(leftPillar, rightPillar, lintel);
+      group.add(pivot);
     }
-    core = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), runeMat);
-    core.position.y = 0.92;
+
+    // Inner horseshoe of smaller bluestones
+    for (let i = 0; i < 6; i++) {
+      const ang = -Math.PI * 0.72 + (i / 5) * Math.PI * 1.44;
+      const bs = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.58 + (i % 2) * 0.16, 0.12), blueStoneMat);
+      bs.position.set(Math.cos(ang) * 0.62, 0.24, Math.sin(ang) * 0.62);
+      bs.lookAt(0, 0.24, 0);
+      bs.castShadow = castShadow;
+      group.add(bs);
+    }
+
+    // Flat central altar slab + hovering rune core
+    const altar = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.12, 0.42), blueStoneMat);
+    altar.position.y = 0.04;
+    group.add(altar);
+
+    const runeMat = new THREE.MeshBasicMaterial({ color: accentColor });
+    core = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), runeMat);
+    core.position.y = 0.88;
     group.add(core);
 
     baseGlowIntensity = 15;
@@ -234,8 +307,8 @@ export function createHeroStructure(
     glowLight.position.set(0, 1.0, 0);
     group.add(glowLight);
 
-    const halo = makeGlowSprite(accentColor, 3.2, 0.56);
-    halo.position.y = 0.92;
+    const halo = makeGlowSprite(accentColor, 3.0, 0.52);
+    halo.position.y = 0.88;
     group.add(halo);
   } else if (kind === 'radio_tower') {
     const metalMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.65, roughness: 0.35, flatShading: true });
@@ -413,6 +486,75 @@ export function createHeroStructure(
     glowLight = new THREE.PointLight('#fbbf24', baseGlowIntensity, 12, 1.25);
     glowLight.position.set(0, 0.75, 0);
     group.add(glowLight);
+  } else if (kind === 'sunken_city') {
+    // Atlantis-style ruined sunken city: concentric broken marble rings, tilted domes, columns & teal obelisk
+    const marbleMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.82, flatShading: true });
+    const tealStoneMat = new THREE.MeshStandardMaterial({ color: '#3b6a73', roughness: 0.88, flatShading: true });
+    const aquaGlowMat = new THREE.MeshBasicMaterial({ color: '#5eead4' });
+
+    // Concentric broken ring plaza
+    const outerRing = new THREE.Mesh(new THREE.TorusGeometry(1.22, 0.16, 5, 18, Math.PI * 1.55), tealStoneMat);
+    outerRing.rotation.x = Math.PI / 2;
+    outerRing.rotation.z = 0.35;
+    outerRing.position.y = 0.05;
+    group.add(outerRing);
+
+    const innerDisk = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.82, 0.22, 12), marbleMat);
+    innerDisk.position.y = 0.04;
+    innerDisk.receiveShadow = castShadow;
+    group.add(innerDisk);
+
+    // Central glowing Atlantean obelisk
+    core = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.55, 4), tealStoneMat);
+    core.position.y = 0.86;
+    core.rotation.y = Math.PI / 4;
+    core.castShadow = castShadow;
+    group.add(core);
+
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.19, 0), aquaGlowMat);
+    gem.position.y = 1.78;
+    group.add(gem);
+
+    // Broken domed temples & leaning colonnade around the ring
+    const templePositions: Array<[number, number, number, number]> = [
+      [0.95, 0.25, 0.36, 0.12],
+      [-0.88, 0.42, 0.32, -0.18],
+      [-0.28, -0.98, 0.3, 0.14],
+    ];
+    for (const [tx, tz, r, tilt] of templePositions) {
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.85, r, 0.46, 8), marbleMat);
+      drum.position.set(tx, 0.18, tz);
+      drum.rotation.z = tilt;
+      drum.castShadow = castShadow;
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(r * 0.88, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+        tealStoneMat
+      );
+      dome.position.set(tx, 0.38, tz);
+      dome.rotation.z = tilt;
+      dome.castShadow = castShadow;
+      group.add(drum, dome);
+    }
+
+    // Broken leaning pillars emerging from the water
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + 0.2;
+      const ph = 0.35 + (i % 3) * 0.28;
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, ph, 7), marbleMat);
+      col.position.set(Math.cos(ang) * 0.68, ph / 2 - 0.05, Math.sin(ang) * 0.68);
+      col.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.16;
+      col.castShadow = castShadow;
+      group.add(col);
+    }
+
+    baseGlowIntensity = 18;
+    glowLight = new THREE.PointLight('#2dd4bf', baseGlowIntensity, 15, 1.18);
+    glowLight.position.set(0, 1.35, 0);
+    group.add(glowLight);
+
+    const halo = makeGlowSprite(new THREE.Color('#2dd4bf'), 4.2, 0.52);
+    halo.position.y = 1.68;
+    group.add(halo);
   } else {
     // alpine_sanctuary
     const roofMat = new THREE.MeshStandardMaterial({

@@ -615,7 +615,7 @@ export class SoundcraftEngine {
     const accentCol = new THREE.Color(p.accent);
     if (world.hero) {
       let heroY =
-        world.hero.kind === 'sunken_arch'
+        world.hero.kind === 'sunken_arch' || world.hero.kind === 'sunken_city'
           ? 0.0
           : Math.max(0.08, (world.hero.height - world.seaLevel) * yScale);
       if (world.hero.kind === 'volcano') {

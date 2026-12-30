@@ -17,6 +17,7 @@ const HERO_KINDS: HeroFormationKind[] = [
   'lighthouse_fort',
   'skyline_city',
   'village',
+  'sunken_city',
 ];
 
 const LANDMARK_KINDS: LandmarkKind[] = [

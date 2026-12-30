@@ -30,6 +30,7 @@ const VALID_HEROES: ReadonlySet<HeroFormationKind | 'none'> = new Set([
   'lighthouse_fort',
   'skyline_city',
   'village',
+  'sunken_city',
   'none',
 ]);
 
@@ -181,6 +182,7 @@ CENTERPIECE OPTIONS ("none" is completely valid for natural, understated worlds!
 - "lighthouse_fort": tall coastal lighthouse with sweeping light beam (maritime, ballads)
 - "skyline_city": cluster of modern glass skyscrapers with glowing window bands (hip-hop, urban, pop, synthwave)
 - "village": cozy cluster of pitched-roof cottages with warm windows & lantern (folk, acoustic, warm nostalgic)
+- "sunken_city": Atlantis-style ruined sunken city with concentric broken rings, domes, leaning columns & glowing teal obelisk (grand, aquatic, ambient, ethereal)
 
 WEATHER OPTIONS
 - "clear", "mist", "rain", "snow", "storm", "embers"
@@ -195,7 +197,7 @@ Respond ONLY with a single valid JSON object:
   "worldTitle": "2-4 evocative, original words",
   "worldSubtitle": "One vivid sentence capturing what it feels like to stand here",
   "themes": ["Theme 1", "Theme 2"],
-  "hero": "none" | "volcano" | "crystal_spire" | "sunken_arch" | "alpine_sanctuary" | "citadel" | "monolith_ring" | "radio_tower" | "giant_tree" | "lighthouse_fort" | "skyline_city" | "village",
+  "hero": "none" | "volcano" | "crystal_spire" | "sunken_arch" | "alpine_sanctuary" | "citadel" | "monolith_ring" | "radio_tower" | "giant_tree" | "lighthouse_fort" | "skyline_city" | "village" | "sunken_city",
   "weather": "clear" | "mist" | "rain" | "snow" | "storm" | "embers",
   "weatherTimeline": [
     { "startSec": 0, "endSec": 45, "weather": "mist", "label": "Hushed dawn" }
