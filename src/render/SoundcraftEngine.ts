@@ -174,6 +174,11 @@ export class SoundcraftEngine {
     this.sunLight.shadow.bias = -0.0008;
     this.scene.add(this.sunLight);
 
+    // Soft side fill light opposite the sun so vertical cutaway strata never crush to black
+    const fillLight = new THREE.DirectionalLight('#cbd5e1', 0.58);
+    fillLight.position.set(-16, 10, -14);
+    this.scene.add(fillLight);
+
     this.worldGroup = new THREE.Group();
     this.scene.add(this.worldGroup);
 
@@ -536,8 +541,8 @@ export class SoundcraftEngine {
     waterMesh.position.y = 0;
     this.worldGroup.add(waterMesh);
 
-    // 3b. Diorama Cube Cutaway Walls (terrain strata + translucent water slice + bottom cap)
-    this.buildCubeFrame(world, yScale);
+    // 3b. Diorama Cube Cutaway Walls (layered geological strata + water slice + bottom cap)
+    this.buildCubeFrame(world, yScale, renderHeights);
 
     // 4. Instanced Props
     this.buildInstancedProps(world, yScale);
@@ -630,35 +635,61 @@ export class SoundcraftEngine {
     this.projectOverlays(true);
   }
 
-  private buildCubeFrame(world: WorldMap, yScale: number): void {
+  private buildCubeFrame(world: WorldMap, yScale: number, renderHeights: Float32Array): void {
     const res = world.resolution;
     const half = WORLD_SIZE / 2;
     const positions: number[] = [];
     const colors: number[] = [];
 
-    const topEarth = new THREE.Color(world.palette.rock).multiplyScalar(0.82);
-    const deepEarth = new THREE.Color(world.palette.rock).multiplyScalar(0.42);
-    const colA = new THREE.Color();
-    const colB = new THREE.Color();
+    // Crisp museum-diorama geological strata (never crushes to black!)
+    const strataTop = new THREE.Color('#8c664a');    // warm topsoil / clay
+    const strataMid1 = new THREE.Color('#b08d69');   // sandstone band
+    const strataMid2 = new THREE.Color('#78716c');   // warm shale
+    const strataLow = new THREE.Color('#57534e');    // deep bedrock
+    const deepEarth = new THREE.Color('#3f4650');    // bottom slab
+
+    const sampleStrata = (y: number, target: THREE.Color): void => {
+      const band = Math.max(0, Math.min(1, (y - CUBE_BASE_Y) / 4.2));
+      if (band > 0.72) target.copy(strataTop).lerp(strataMid1, (1 - band) / 0.28);
+      else if (band > 0.48) target.copy(strataMid1).lerp(strataMid2, (0.72 - band) / 0.24);
+      else if (band > 0.22) target.copy(strataMid2).lerp(strataLow, (0.48 - band) / 0.26);
+      else target.copy(strataLow).lerp(deepEarth, (0.22 - band) / 0.22);
+    };
+
+    const colTopA = new THREE.Color();
+    const colTopB = new THREE.Color();
+    const colMidA = new THREE.Color();
+    const colMidB = new THREE.Color();
 
     const getTerrainY = (gx: number, gz: number) =>
-      Math.max(-0.55, (world.heights[gz * res + gx] - world.seaLevel) * yScale);
+      Math.max(-0.55, (renderHeights[gz * res + gx] - world.seaLevel) * yScale);
 
+    // Subdivide each vertical wall strip into 3 strata segments for smooth horizontal bands
+    const layers = 3;
     const pushWall = (
       x0: number, z0: number, y0: number,
       x1: number, z1: number, y1: number
     ) => {
-      const t0 = Math.max(0, Math.min(1, (y0 - CUBE_BASE_Y) / 4.5));
-      const t1 = Math.max(0, Math.min(1, (y1 - CUBE_BASE_Y) / 4.5));
-      colA.copy(deepEarth).lerp(topEarth, t0);
-      colB.copy(deepEarth).lerp(topEarth, t1);
+      for (let l = 0; l < layers; l++) {
+        const f0 = l / layers;
+        const f1 = (l + 1) / layers;
+        const yaTop = y0 + (CUBE_BASE_Y - y0) * f0;
+        const yaBot = y0 + (CUBE_BASE_Y - y0) * f1;
+        const ybTop = y1 + (CUBE_BASE_Y - y1) * f0;
+        const ybBot = y1 + (CUBE_BASE_Y - y1) * f1;
 
-      // Triangle 1
-      positions.push(x0, y0, z0, x1, y1, z1, x0, CUBE_BASE_Y, z0);
-      colors.push(colA.r, colA.g, colA.b, colB.r, colB.g, colB.b, deepEarth.r, deepEarth.g, deepEarth.b);
-      // Triangle 2
-      positions.push(x1, y1, z1, x1, CUBE_BASE_Y, z1, x0, CUBE_BASE_Y, z0);
-      colors.push(colB.r, colB.g, colB.b, deepEarth.r, deepEarth.g, deepEarth.b, deepEarth.r, deepEarth.g, deepEarth.b);
+        sampleStrata(yaTop, colTopA);
+        sampleStrata(ybTop, colTopB);
+        sampleStrata(yaBot, colMidA);
+        sampleStrata(ybBot, colMidB);
+
+        // Triangle 1
+        positions.push(x0, yaTop, z0, x1, ybTop, z1, x0, yaBot, z0);
+        colors.push(colTopA.r, colTopA.g, colTopA.b, colTopB.r, colTopB.g, colTopB.b, colMidA.r, colMidA.g, colMidA.b);
+        // Triangle 2
+        positions.push(x1, ybTop, z1, x1, ybBot, z1, x0, yaBot, z0);
+        colors.push(colTopB.r, colTopB.g, colTopB.b, colMidB.r, colMidB.g, colMidB.b, colMidA.r, colMidA.g, colMidA.b);
+      }
     };
 
     for (let i = 0; i < res - 1; i++) {
