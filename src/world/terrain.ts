@@ -112,8 +112,11 @@ export function generateTerrain(dna: AudioDNA, resolution = 144): TerrainField {
   normalizeField(eroArr);
   normalizeField(pvArr);
 
-  // Bold song-driven continentalness: quiet = wide oceans/beaches, dense = big continents
-  const contBias = (dna.energy - 0.48) * 0.28;
+  // True musical intensity (avoids penalizing dynamic 1980s rock/metal masters vs loudness-war pop)
+  const intensity = dna.arousal * 0.55 + dna.grit * 0.25 + dna.energy * 0.2;
+
+  // Bold song-driven continentalness: calm = wide oceans/beaches, intense = big continents
+  const contBias = (intensity - 0.45) * 0.28;
   const contSpline: ReadonlyArray<[number, number]> = [
     [0.0, 0.04],
     [0.24 - contBias, 0.16],  // deep ocean basin
@@ -126,7 +129,7 @@ export function generateTerrain(dna: AudioDNA, resolution = 144): TerrainField {
   ];
 
   // Bold erosion multiplier: calm songs stay silky & rolling; gritty/rock tracks soar!
-  const sharpBoost = 0.38 + dna.grit * 0.92 + dna.arousal * 0.65;
+  const sharpBoost = 0.38 + intensity * 1.1 + dna.grit * 0.45;
   const erosionSpline: ReadonlyArray<[number, number]> = [
     [0.0, 1.35 * sharpBoost],
     [0.24, 0.88 * sharpBoost],
