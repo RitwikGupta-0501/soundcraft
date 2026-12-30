@@ -308,14 +308,29 @@ export function runDSPAnalysis(payload: DSPAnalysisPayload): DSPResult {
   }
   const key = `${NOTE_NAMES[bestKeyIdx]} ${bestMode === 'major' ? 'Major' : 'Minor'}`;
 
-  // Russell Circumplex coordinates
-  const arousal = clamp01(energy * 0.48 + ((bpm - 65) / 105) * 0.32 + grit * 0.2);
-  const modeBonus = bestMode === 'major' ? 0.22 : -0.18;
-  const valence = clamp01(0.45 + modeBonus + (brightness - 0.45) * 0.55 - grit * 0.22 + (harmonicRatio - 0.5) * 0.15);
+  // Russell Circumplex coordinates (calibrated for real commercial masters & rock/metal)
+  const onsetDensity = clamp01((onsetEnergy / Math.max(1, envLen)) * 18);
+  const tempoScore = clamp01((bpm - 65) / 85);
+  const loudnessScore = clamp01(energy * 1.45);
+
+  // High distortion/grit, bright cymbals, onset density & tempo drive AROUSAL
+  const arousal = clamp01(
+    loudnessScore * 0.32 +
+      tempoScore * 0.26 +
+      onsetDensity * 0.2 +
+      grit * 0.22
+  );
+
+  // Mode & harmonic warmth drive VALENCE; raw grit/aggression pulls valence darker
+  // (prevents distorted metal guitars/cymbals from reading as "88% happy"!)
+  const modeBonus = bestMode === 'major' ? 0.16 : -0.18;
+  const warmth = clamp01(1 - Math.abs(brightness - 0.42) * 1.5);
+  const valence = clamp01(
+    0.5 + modeBonus + (harmonicRatio - 0.5) * 0.22 + (warmth - 0.5) * 0.16 - grit * 0.38
+  );
+
   const danceability = clamp01(
-    (onsetEnergy / Math.max(1, envLen)) * 12 * 0.45 +
-      (1 - Math.abs(bpm - 118) / 90) * 0.35 +
-      bass * 0.2
+    onsetDensity * 0.45 + (1 - Math.abs(bpm - 118) / 90) * 0.35 + bass * 0.2
   );
 
   // Peak / Landmark detection
