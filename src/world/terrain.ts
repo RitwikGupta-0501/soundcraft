@@ -46,25 +46,39 @@ export function generateTerrain(dna: AudioDNA, resolution = 144): TerrainField {
   const warpX = new Simplex2D(dna.seed + 71);
   const warpZ = new Simplex2D(dna.seed + 139);
 
-  // Song features tune the multi-noise frequencies & spline personality
-  const baseFreq = 1.45 + dna.arousal * 0.95 + Math.max(0, dna.bpm - 75) / 180;
-  const warpStrength = 0.28 + dna.danceability * 0.26;
-  const octaves = Math.max(4, Math.min(6, Math.round(4 + dna.grit * 1.8)));
+  // Bold song-driven multi-noise & spline personality
+  const baseFreq = 1.25 + dna.arousal * 1.15 + Math.max(0, dna.bpm - 75) / 140;
+  const warpStrength = 0.26 + dna.danceability * 0.34;
+  const octaves = Math.max(4, Math.min(6, Math.round(4 + dna.grit * 2.0)));
   const seaLevel = 0.34;
-  const elevationScale = 1.05 + dna.energy * 0.72 + dna.arousal * 0.42;
+  // Calm songs stay low & gentle (~0.7); heavy tracks soar dramatically (~2.15)
+  const elevationScale = 0.68 + dna.energy * 0.85 + dna.arousal * 0.62;
 
   const offX = (rand() - 0.5) * 240;
   const offZ = (rand() - 0.5) * 240;
 
+  // Precompute organic massif anchors directly from the song's real peaks[] (choruses/drops)
+  const massifAnchors = dna.peaks.slice(0, 6).map((peak, i) => ({
+    x: -0.34 + peak.t * 0.68 + (rand() - 0.5) * 0.08,
+    z: (rand() - 0.5) * 0.56,
+    radius: 0.14 + peak.intensity * 0.1,
+    lift: peak.intensity * (0.14 + dna.arousal * 0.22 + dna.grit * 0.12),
+    aspectX: 0.8 + ((i * 37) % 10) * 0.06,
+    aspectZ: 0.8 + ((i * 53) % 10) * 0.06,
+  }));
+
   const contArr = new Float32Array(resolution * resolution);
   const eroArr = new Float32Array(resolution * resolution);
   const pvArr = new Float32Array(resolution * resolution);
+  const massifArr = new Float32Array(resolution * resolution);
 
-  // Pass 1: Sample 3 independent domain-warped Simplex fields
+  // Pass 1: Sample 3 independent domain-warped Simplex fields + warped peak massifs
   for (let gz = 0; gz < resolution; gz++) {
     const vz = gz / (resolution - 1);
+    const nz = vz - 0.5;
     for (let gx = 0; gx < resolution; gx++) {
       const vx = gx / (resolution - 1);
+      const nx = vx - 0.5;
       const idx = gz * resolution + gx;
 
       const wx = (warpX.fbm(vx * 2.1 + offX, vz * 2.1 + offZ, 3) - 0.5) * warpStrength;
@@ -72,17 +86,24 @@ export function generateTerrain(dna: AudioDNA, resolution = 144): TerrainField {
       const sx = vx + wx;
       const sz = vz + wz;
 
-      // Continentalness: slow macro shapes
       contArr[idx] = contNoise.fbm(sx * baseFreq * 0.85 + offX, sz * baseFreq * 0.85 + offZ, 4, 2.0, 0.5);
-
-      // Erosion: medium field controlling flatness vs jagged peaks
       eroArr[idx] = erosionNoise.fbm(sx * baseFreq * 1.2 + offX * 0.6, sz * baseFreq * 1.2 - offZ * 0.4, octaves, 2.05, 0.52);
-
-      // Peaks & Valleys: folded ridged noise (sharp ridges + carved valley troughs)
       const rawPV = pvNoise.fbm(sx * baseFreq * 1.7 - offX * 0.3, sz * baseFreq * 1.7 + offZ * 0.5, octaves, 2.08, 0.5);
-      // Minecraft's classic triangle-wave fold: 1 - |2 * n - 1|
       const folded = 1 - Math.abs(rawPV * 2 - 1);
       pvArr[idx] = folded * folded;
+
+      // Warp distance to each song peak so massifs form organic ridges (never circles!)
+      let mLift = 0;
+      for (const m of massifAnchors) {
+        const dx = (nx + wx * 0.45 - m.x) * m.aspectX;
+        const dz = (nz + wz * 0.45 - m.z) * m.aspectZ;
+        const d = Math.hypot(dx, dz);
+        if (d < m.radius) {
+          const t = 1 - d / m.radius;
+          mLift = Math.max(mLift, t * t * (3 - 2 * t) * m.lift);
+        }
+      }
+      massifArr[idx] = mLift;
     }
   }
 
@@ -91,28 +112,27 @@ export function generateTerrain(dna: AudioDNA, resolution = 144): TerrainField {
   normalizeField(eroArr);
   normalizeField(pvArr);
 
-  // Song-tuned spline curves: wide beaches & flat plains contrasted with focused mountain belts
-  const contBias = (dna.energy - 0.5) * 0.14;
+  // Bold song-driven continentalness: quiet = wide oceans/beaches, dense = big continents
+  const contBias = (dna.energy - 0.48) * 0.28;
   const contSpline: ReadonlyArray<[number, number]> = [
-    [0.0, 0.05],
-    [0.24 - contBias, 0.18],  // deep ocean basin
-    [0.34 - contBias, 0.32],  // shallow coastal shelf
-    [0.42 - contBias, 0.36],  // wide sandy beach!
-    [0.54 - contBias, 0.41],  // broad flat coastal plain
-    [0.68, 0.47],             // gentle inland meadow/forest plains
-    [0.82, 0.68],             // continental foothills
+    [0.0, 0.04],
+    [0.24 - contBias, 0.16],  // deep ocean basin
+    [0.34 - contBias, 0.31],  // shallow coastal shelf
+    [0.44 - contBias, 0.36],  // wide sandy beach!
+    [0.58 - contBias, 0.41],  // broad flat coastal plain
+    [0.72, 0.48],             // gentle inland meadow/forest plains
+    [0.84, 0.68],             // continental foothills
     [1.0, 0.86],              // high interior ridge
   ];
 
-  // Erosion multiplier: HIGH erosion (> 0.45) stays genuinely flat plains;
-  // LOW erosion (< 0.32) builds towering dramatic mountain chains!
-  const sharpBoost = 0.72 + dna.grit * 0.52 + dna.arousal * 0.25;
+  // Bold erosion multiplier: calm songs stay silky & rolling; gritty/rock tracks soar!
+  const sharpBoost = 0.38 + dna.grit * 0.92 + dna.arousal * 0.65;
   const erosionSpline: ReadonlyArray<[number, number]> = [
-    [0.0, 1.25 * sharpBoost],
-    [0.22, 0.85 * sharpBoost],
-    [0.38, 0.35],
-    [0.6, 0.12],
-    [1.0, 0.04],
+    [0.0, 1.35 * sharpBoost],
+    [0.24, 0.88 * sharpBoost],
+    [0.42, 0.32 * Math.max(0.5, sharpBoost * 0.7)],
+    [0.64, 0.12],
+    [1.0, 0.03],
   ];
 
   // Peaks & Valleys offset: calmer troughs, tall peaks only where erosion allows
@@ -121,7 +141,7 @@ export function generateTerrain(dna: AudioDNA, resolution = 144): TerrainField {
     [0.32, -0.02],
     [0.56, 0.0],   // quiet plain band
     [0.78, 0.16],
-    [1.0, 0.4],    // dramatic mountain spine
+    [1.0, 0.42],   // dramatic mountain spine
   ];
 
   const heights = new Float32Array(resolution * resolution);
@@ -134,8 +154,10 @@ export function generateTerrain(dna: AudioDNA, resolution = 144): TerrainField {
     const pv = evalSpline(pvArr[i], pvSpline);
 
     // Keep coastal shelves & beaches gentle before ramping into inland peaks
-    const landMask = Math.max(0, Math.min(1, (c - 0.37) / 0.24));
-    const h = Math.max(0, Math.min(1, c + pv * eMult * landMask));
+    const landMask = Math.max(0, Math.min(1, (c - 0.36) / 0.24));
+    const baseH = c + pv * eMult * landMask;
+    // Blend in the organic massif lifted by the song's real chorus/drop peaks
+    const h = Math.max(0, Math.min(1, baseH + massifArr[i] * (0.35 + landMask * 0.65)));
     heights[i] = h;
   }
 
