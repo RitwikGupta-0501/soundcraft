@@ -86,7 +86,7 @@ export async function generateGeminiBlueprint(
 
   const { dna, terrain } = input;
   const { summary, features } = terrain;
-  const model = input.model.trim() || 'gemini-2.5-flash';
+  const model = input.model.trim() || 'gemini-3.5-flash-lite';
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;

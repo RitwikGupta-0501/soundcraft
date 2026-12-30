@@ -201,6 +201,7 @@ export function Sidebar({
           value={geminiConfig.model}
           onChange={(e) => onGeminiConfigChange({ ...geminiConfig, model: e.target.value })}
         >
+          <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (default)</option>
           <option value="gemini-2.5-flash">gemini-2.5-flash (fast)</option>
           <option value="gemini-2.5-pro">gemini-2.5-pro (richer)</option>
           <option value="gemini-2.0-flash">gemini-2.0-flash</option>

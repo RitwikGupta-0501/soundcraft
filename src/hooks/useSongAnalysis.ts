@@ -51,7 +51,7 @@ export function useSongAnalysis({
 
   const [geminiConfig, setGeminiConfigState] = useState<GeminiConfig>(() => ({
     apiKey: loadStored(GEMINI_KEY_STORAGE, import.meta.env.VITE_GEMINI_API_KEY ?? ''),
-    model: loadStored(GEMINI_MODEL_STORAGE, 'gemini-2.5-flash'),
+    model: loadStored(GEMINI_MODEL_STORAGE, 'gemini-3.5-flash-lite'),
   }));
 
   const setGeminiConfig = useCallback((next: GeminiConfig) => {
