@@ -768,19 +768,7 @@ export class SoundcraftEngine {
       this.worldGroup.add(wsMesh);
     }
 
-    // Subtle crisp cube frame wireframe around the diorama slice
-    const waterWallH = Math.abs(CUBE_BASE_Y);
-    const boxGeo = new THREE.BoxGeometry(WORLD_SIZE + 0.04, waterWallH + 0.02, WORLD_SIZE + 0.04);
-    const edgeGeo = new THREE.EdgesGeometry(boxGeo);
-    const edgeMat = new THREE.LineBasicMaterial({
-      color: '#ffffff',
-      transparent: true,
-      opacity: 0.18,
-    });
-    const frame = new THREE.LineSegments(edgeGeo, edgeMat);
-    frame.position.y = CUBE_BASE_Y / 2;
-    this.worldGroup.add(frame);
-    boxGeo.dispose();
+    // Remove the floating y=0 box wireframe so nothing draws over the solid strata walls
   }
 
   private buildInstancedProps(world: WorldMap, yScale: number): void {
@@ -990,8 +978,22 @@ export class SoundcraftEngine {
         : world.weather === 'storm' || world.weather === 'rain'
         ? 3.2
         : 2.6;
+    const spriteCanvas = document.createElement('canvas');
+    spriteCanvas.width = 16;
+    spriteCanvas.height = 16;
+    const sCtx = spriteCanvas.getContext('2d');
+    if (sCtx) {
+      const grad = sCtx.createRadialGradient(8, 8, 1, 8, 8, 8);
+      grad.addColorStop(0, 'rgba(255,255,255,1)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      sCtx.fillStyle = grad;
+      sCtx.fillRect(0, 0, 16, 16);
+    }
+    const spriteTex = new THREE.CanvasTexture(spriteCanvas);
+
     const mat = new THREE.PointsMaterial({
       color,
+      map: spriteTex,
       size,
       transparent: true,
       opacity: world.weather === 'clear' ? 0.35 : world.weather === 'mist' ? 0.38 : 0.78,
