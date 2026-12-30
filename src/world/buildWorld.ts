@@ -263,22 +263,24 @@ export function buildWorldFromSpec(
 
       const lam = ridge / W;
       const avgE = regE / W;
-      // Centered fBm [-0.5..0.5] + bold positive mountain spine [0..1]
+      // Centered fBm [-0.5..0.5] for smooth plains/hills/valleys;
+      // sharp folded ridge spines only blend in as lam (peaks / high R) increases.
       const fbmVal = fbmField[idx] - 0.5;
       const ridgeVal = ridgeField[idx];
-      const shape = (1 - lam * 0.65) * (fbmVal * 1.15) + (0.28 + lam * 0.72) * (ridgeVal * 1.25 - 0.18);
+      const shape = (1 - lam) * (fbmVal * 1.15) + lam * (ridgeVal * 1.25 - 0.18);
 
-      // Organic massif lift on high-energy / mountain regions (domain-warped, never circular)
+      // Organic massif lift ONLY for true mountain regions (peaks or intense+rugged sections)
       let massifLift = 0;
       for (let k = 0; k < regions.length; k++) {
         const reg = regions[k];
-        if (reg.landform === 'peaks' || reg.landform === 'hills' || reg.E > 0.55) {
+        if (reg.landform === 'peaks' || (reg.R > 0.62 && reg.E > 0.58)) {
           const dist = Math.hypot(wx - reg.x, wy - reg.y);
           const rad = reg.sigma * 0.92;
           if (dist < rad) {
             const t = 1 - dist / rad;
             const smooth = t * t * (3 - 2 * t);
-            const strength = (0.14 + 0.24 * reg.E) * (reg.landform === 'peaks' ? 1.25 : reg.landform === 'hills' ? 0.75 : 0.6);
+            const rScale = 0.35 + 0.65 * reg.R;
+            const strength = (0.12 + 0.24 * reg.E) * rScale * (reg.landform === 'peaks' ? 1.25 : 0.8);
             massifLift = Math.max(massifLift, smooth * strength * (0.45 + 0.55 * ridgeVal));
           }
         }
