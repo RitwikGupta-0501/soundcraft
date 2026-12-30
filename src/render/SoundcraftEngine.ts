@@ -1,0 +1,645 @@
+import * as THREE from 'three';
+import { Landmark, LiveAudioFrame, QualityMode, ViewMode, WorldMap } from '../types';
+import { BIOME_INDEX } from '../world/generator';
+import { WATER_FRAGMENT_SHADER, WATER_VERTEX_SHADER } from './shaders/water';
+
+const WORLD_SIZE = 16;
+
+export interface ProjectedLandmark {
+  landmark: Landmark;
+  x: number;
+  y: number;
+  visible: boolean;
+}
+
+export interface EngineCallbacks {
+  onFPS?: (fps: number) => void;
+  onLandmarksProjected?: (items: ProjectedLandmark[]) => void;
+}
+
+export class SoundcraftEngine {
+  private container: HTMLElement;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.OrthographicCamera;
+  private sunLight: THREE.DirectionalLight;
+  private ambientLight: THREE.HemisphereLight;
+  private worldGroup: THREE.Group;
+
+  private waterMaterial: THREE.ShaderMaterial | null = null;
+  private landmarkBeacons: Array<{ mesh: THREE.Mesh; ring: THREE.Mesh; landmark: Landmark }> = [];
+  private weatherPoints: THREE.Points | null = null;
+  private weatherVelocities: Float32Array | null = null;
+  private currentWorld: WorldMap | null = null;
+
+  private viewMode: ViewMode = '2.5d';
+  private quality: QualityMode = 'high';
+  private rafId: number | null = null;
+  private disposed = false;
+
+  // Camera orbit / pan / zoom state
+  private targetElevation = 0.72; // radians above XZ plane
+  private currentElevation = 0.72;
+  private targetAzimuth = Math.PI * 0.25;
+  private currentAzimuth = Math.PI * 0.25;
+  private targetZoom = 1.05;
+  private currentZoom = 1.05;
+  private panX = 0;
+  private panZ = 0;
+  private targetPanX = 0;
+  private targetPanZ = 0;
+  private autoOrbit = true;
+
+  // Pointer drag state
+  private isDragging = false;
+  private lastPointerX = 0;
+  private lastPointerY = 0;
+
+  // Live audio frame getter (reads pre-allocated struct)
+  private getAudioFrame: () => LiveAudioFrame;
+  private callbacks: EngineCallbacks;
+
+  // Scratch objects to avoid GC in animation loop
+  private readonly scratchVec = new THREE.Vector3();
+  private readonly scratchMat = new THREE.Matrix4();
+  private readonly scratchQuat = new THREE.Quaternion();
+  private readonly scratchScale = new THREE.Vector3();
+  private readonly scratchColor = new THREE.Color();
+  private readonly scratchYAxis = new THREE.Vector3(0, 1, 0);
+
+  private clockTime = 0;
+  private lastFrameTime = performance.now();
+  private fpsFrames = 0;
+  private fpsLastReport = performance.now();
+  private width = 1;
+  private height = 1;
+  private frustumSize = 18.5;
+  private lastProjectionTime = 0;
+
+  constructor(
+    container: HTMLElement,
+    getAudioFrame: () => LiveAudioFrame,
+    callbacks: EngineCallbacks = {}
+  ) {
+    this.container = container;
+    this.getAudioFrame = getAudioFrame;
+    this.callbacks = callbacks;
+
+    this.width = Math.max(1, container.clientWidth);
+    this.height = Math.max(1, container.clientHeight);
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: true, // enables crisp poster PNG export
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(this.width, this.height);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false; // bake once per world!
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+
+    container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#182436');
+    this.scene.fog = new THREE.FogExp2('#182436', 0.012);
+
+    const aspect = this.width / this.height;
+    this.camera = new THREE.OrthographicCamera(
+      (-this.frustumSize * aspect) / 2,
+      (this.frustumSize * aspect) / 2,
+      this.frustumSize / 2,
+      -this.frustumSize / 2,
+      0.1,
+      120
+    );
+
+    this.ambientLight = new THREE.HemisphereLight('#b8d4f0', '#2d3f4d', 0.95);
+    this.scene.add(this.ambientLight);
+
+    this.sunLight = new THREE.DirectionalLight('#fff4de', 1.65);
+    this.sunLight.position.set(14, 22, 12);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.camera.near = 2;
+    this.sunLight.shadow.camera.far = 60;
+    const sc = 12;
+    this.sunLight.shadow.camera.left = -sc;
+    this.sunLight.shadow.camera.right = sc;
+    this.sunLight.shadow.camera.top = sc;
+    this.sunLight.shadow.camera.bottom = -sc;
+    this.sunLight.shadow.bias = -0.0008;
+    this.scene.add(this.sunLight);
+
+    this.worldGroup = new THREE.Group();
+    this.scene.add(this.worldGroup);
+
+    this.bindEvents();
+    this.updateCameraTransform();
+    this.lastFrameTime = performance.now();
+    this.loop();
+  }
+
+  private bindEvents(): void {
+    const dom = this.renderer.domElement;
+    dom.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('pointerup', this.onPointerUp);
+    dom.addEventListener('wheel', this.onWheel, { passive: false });
+    window.addEventListener('resize', this.onResize);
+  }
+
+  private onPointerDown = (e: PointerEvent): void => {
+    this.isDragging = true;
+    this.lastPointerX = e.clientX;
+    this.lastPointerY = e.clientY;
+    this.autoOrbit = false;
+  };
+
+  private onPointerMove = (e: PointerEvent): void => {
+    if (!this.isDragging) return;
+    const dx = e.clientX - this.lastPointerX;
+    const dy = e.clientY - this.lastPointerY;
+    this.lastPointerX = e.clientX;
+    this.lastPointerY = e.clientY;
+
+    if (this.viewMode === '2d' || e.shiftKey) {
+      const panFactor = 0.022 / this.currentZoom;
+      this.targetPanX = Math.max(-6, Math.min(6, this.targetPanX - dx * panFactor));
+      this.targetPanZ = Math.max(-6, Math.min(6, this.targetPanZ - dy * panFactor));
+    } else {
+      this.targetAzimuth -= dx * 0.0065;
+      this.targetElevation = Math.max(0.32, Math.min(1.42, this.targetElevation + dy * 0.005));
+    }
+  };
+
+  private onPointerUp = (): void => {
+    this.isDragging = false;
+  };
+
+  private onWheel = (e: WheelEvent): void => {
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 0.92 : 1.08;
+    this.targetZoom = Math.max(0.55, Math.min(2.8, this.targetZoom * factor));
+  };
+
+  private onResize = (): void => {
+    this.width = Math.max(1, this.container.clientWidth);
+    this.height = Math.max(1, this.container.clientHeight);
+    this.renderer.setSize(this.width, this.height);
+    const aspect = this.width / this.height;
+    this.camera.left = (-this.frustumSize * aspect) / 2;
+    this.camera.right = (this.frustumSize * aspect) / 2;
+    this.camera.top = this.frustumSize / 2;
+    this.camera.bottom = -this.frustumSize / 2;
+    this.camera.updateProjectionMatrix();
+  };
+
+  public setViewMode(mode: ViewMode): void {
+    this.viewMode = mode;
+    if (mode === '2d') {
+      this.targetElevation = Math.PI / 2 - 0.015;
+      this.targetAzimuth = 0;
+      this.autoOrbit = false;
+      this.targetPanX = 0;
+      this.targetPanZ = 0;
+      this.targetZoom = 1.02;
+    } else {
+      this.targetElevation = 0.68;
+      this.targetAzimuth = Math.PI * 0.25;
+      this.targetPanX = 0;
+      this.targetPanZ = 0;
+      this.targetZoom = 1.08;
+      this.autoOrbit = true;
+    }
+  }
+
+  public setQuality(quality: QualityMode): void {
+    this.quality = quality;
+    const dpr = quality === 'high' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.shadowMap.enabled = quality === 'high';
+    this.renderer.shadowMap.needsUpdate = true;
+    if (this.currentWorld) {
+      this.setWorld(this.currentWorld);
+    }
+  }
+
+  public resetCamera(): void {
+    this.setViewMode(this.viewMode);
+  }
+
+  public capturePosterPNG(): string {
+    this.renderer.render(this.scene, this.camera);
+    return this.renderer.domElement.toDataURL('image/png');
+  }
+
+  private clearWorld(): void {
+    this.worldGroup.traverse((obj) => {
+      if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
+        obj.geometry?.dispose();
+        const mat = obj.material;
+        if (Array.isArray(mat)) {
+          mat.forEach((m) => m.dispose());
+        } else {
+          mat?.dispose();
+        }
+      }
+    });
+    this.worldGroup.clear();
+    this.waterMaterial = null;
+    this.landmarkBeacons = [];
+    this.weatherPoints = null;
+    this.weatherVelocities = null;
+  }
+
+  public setWorld(world: WorldMap): void {
+    this.clearWorld();
+    this.currentWorld = world;
+    const p = world.palette;
+
+    // Scene atmosphere
+    this.scene.background = new THREE.Color(p.sky);
+    this.scene.fog = new THREE.FogExp2(p.fog, this.viewMode === '2d' ? 0.002 : 0.011);
+    this.sunLight.color.set(p.sunColor);
+    this.ambientLight.color.set(p.ambientColor);
+    this.ambientLight.groundColor.set(p.deepWater);
+
+    // 1. Single Terrain Mesh with Vertex Colors + Subtle Contour Rings (1 draw call!)
+    const res = world.resolution;
+    const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, res - 1, res - 1);
+    geo.rotateX(-Math.PI / 2);
+
+    const posAttr = geo.attributes.position as THREE.BufferAttribute;
+    const colors = new Float32Array(posAttr.count * 3);
+
+    const biomeColors = [
+      new THREE.Color(p.deepWater),
+      new THREE.Color(p.shallowWater),
+      new THREE.Color(p.sand),
+      new THREE.Color(p.meadow),
+      new THREE.Color(p.forest),
+      new THREE.Color(p.highland),
+      new THREE.Color(p.rock),
+      new THREE.Color(p.snow),
+      new THREE.Color(p.volcanic),
+    ];
+
+    const yScale = world.elevationScale * 2.5;
+    for (let i = 0; i < posAttr.count; i++) {
+      const h = world.heights[i];
+      const biome = world.biomes[i];
+      const y = (h - world.seaLevel) * yScale;
+      posAttr.setY(i, Math.max(-0.55, y));
+
+      const baseCol = biomeColors[biome] ?? biomeColors[BIOME_INDEX.meadow];
+      this.scratchColor.copy(baseCol);
+
+      // Subtle topographic contour lines for gorgeous 2D atlas feel
+      if (h > world.seaLevel) {
+        const contour = Math.abs(((h * 18) % 1) - 0.5);
+        if (contour < 0.035) {
+          this.scratchColor.multiplyScalar(0.84);
+        } else {
+          const shade = 0.92 + h * 0.18;
+          this.scratchColor.multiplyScalar(shade);
+        }
+      }
+      colors[i * 3] = this.scratchColor.r;
+      colors[i * 3 + 1] = this.scratchColor.g;
+      colors[i * 3 + 2] = this.scratchColor.b;
+    }
+
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+
+    const terrainMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.88,
+      metalness: 0.04,
+      flatShading: true,
+    });
+    const terrainMesh = new THREE.Mesh(geo, terrainMat);
+    terrainMesh.receiveShadow = true;
+    terrainMesh.castShadow = this.quality === 'high';
+    this.worldGroup.add(terrainMesh);
+
+    // 2. River ribbon
+    if (world.river.length > 3) {
+      const riverPts = world.river.map((pt) => {
+        const gx = Math.max(0, Math.min(res - 1, Math.round((pt.x + 0.5) * (res - 1))));
+        const gz = Math.max(0, Math.min(res - 1, Math.round((pt.z + 0.5) * (res - 1))));
+        const h = world.heights[gz * res + gx];
+        const y = Math.max(0.03, (h - world.seaLevel) * yScale + 0.045);
+        return new THREE.Vector3(pt.x * WORLD_SIZE, y, pt.z * WORLD_SIZE);
+      });
+      const curve = new THREE.CatmullRomCurve3(riverPts);
+      const tubeGeo = new THREE.TubeGeometry(curve, Math.max(12, riverPts.length * 2), 0.09, 6, false);
+      const riverMat = new THREE.MeshStandardMaterial({
+        color: p.shallowWater,
+        roughness: 0.25,
+        metalness: 0.2,
+        emissive: p.shallowWater,
+        emissiveIntensity: 0.2,
+      });
+      const riverMesh = new THREE.Mesh(tubeGeo, riverMat);
+      this.worldGroup.add(riverMesh);
+    }
+
+    // 3. GPU-Animated Water Plane (1 draw call, zero CPU vertex updates)
+    const waterSegs = this.quality === 'high' ? 48 : 20;
+    const waterGeo = new THREE.PlaneGeometry(WORLD_SIZE * 1.65, WORLD_SIZE * 1.65, waterSegs, waterSegs);
+    this.waterMaterial = new THREE.ShaderMaterial({
+      vertexShader: WATER_VERTEX_SHADER,
+      fragmentShader: WATER_FRAGMENT_SHADER,
+      transparent: true,
+      uniforms: {
+        uTime: { value: 0 },
+        uBass: { value: 0 },
+        uEnergy: { value: 0 },
+        uDeepColor: { value: new THREE.Color(p.deepWater) },
+        uShallowColor: { value: new THREE.Color(p.shallowWater) },
+      },
+    });
+    const waterMesh = new THREE.Mesh(waterGeo, this.waterMaterial);
+    waterMesh.rotation.x = -Math.PI / 2;
+    waterMesh.position.y = 0;
+    this.worldGroup.add(waterMesh);
+
+    // 4. Instanced Props (1 draw call per kind!)
+    this.buildInstancedProps(world, yScale);
+
+    // 5. Landmark Beacons tied to song timestamps
+    const accentCol = new THREE.Color(p.accent);
+    for (const lm of world.landmarks) {
+      const y = Math.max(0.08, (lm.height - world.seaLevel) * yScale);
+      const lx = lm.x * WORLD_SIZE;
+      const lz = lm.z * WORLD_SIZE;
+
+      const pillarH = 0.7 + lm.intensity * 0.65;
+      const pillarGeo = new THREE.CylinderGeometry(0.06, 0.14, pillarH, 6);
+      const pillarMat = new THREE.MeshStandardMaterial({
+        color: accentCol,
+        emissive: accentCol,
+        emissiveIntensity: 0.7,
+        roughness: 0.25,
+      });
+      const pillar = new THREE.Mesh(pillarGeo, pillarMat);
+      pillar.position.set(lx, y + pillarH / 2, lz);
+      pillar.castShadow = this.quality === 'high';
+      this.worldGroup.add(pillar);
+
+      const ringGeo = new THREE.RingGeometry(0.22, 0.34, 24);
+      ringGeo.rotateX(-Math.PI / 2);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: accentCol,
+        transparent: true,
+        opacity: 0.75,
+        side: THREE.DoubleSide,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.position.set(lx, y + 0.06, lz);
+      this.worldGroup.add(ring);
+
+      this.landmarkBeacons.push({ mesh: pillar, ring, landmark: lm });
+    }
+
+    // 6. Weather particles
+    this.buildWeather(world);
+
+    // Re-bake shadows ONCE for this world
+    this.renderer.shadowMap.needsUpdate = true;
+    this.projectLandmarks(true);
+  }
+
+  private buildInstancedProps(world: WorldMap, yScale: number): void {
+    const p = world.palette;
+    const cap = this.quality === 'high' ? world.props.length : Math.floor(world.props.length * 0.45);
+    const props = world.props.slice(0, cap);
+
+    const byKind: Record<string, typeof props> = {
+      tree: [],
+      pine: [],
+      rock: [],
+      crystal: [],
+    };
+    for (const pr of props) byKind[pr.kind].push(pr);
+
+    const makeInstanced = (
+      items: typeof props,
+      geo: THREE.BufferGeometry,
+      mat: THREE.Material,
+      yOffset: number
+    ) => {
+      if (items.length === 0) return;
+      const im = new THREE.InstancedMesh(geo, mat, items.length);
+      im.castShadow = this.quality === 'high';
+      im.receiveShadow = this.quality === 'high';
+      items.forEach((pr, idx) => {
+        const y = (pr.y - world.seaLevel) * yScale + yOffset * pr.scale;
+        this.scratchVec.set(pr.x * WORLD_SIZE, y, pr.z * WORLD_SIZE);
+        this.scratchQuat.setFromAxisAngle(this.scratchYAxis, pr.rotation);
+        this.scratchScale.setScalar(pr.scale);
+        this.scratchMat.compose(this.scratchVec, this.scratchQuat, this.scratchScale);
+        im.setMatrixAt(idx, this.scratchMat);
+      });
+      im.instanceMatrix.needsUpdate = true;
+      this.worldGroup.add(im);
+    };
+
+    makeInstanced(
+      byKind.tree,
+      new THREE.DodecahedronGeometry(0.18, 0),
+      new THREE.MeshStandardMaterial({ color: p.forest, roughness: 0.9, flatShading: true }),
+      0.16
+    );
+    makeInstanced(
+      byKind.pine,
+      new THREE.ConeGeometry(0.15, 0.44, 5),
+      new THREE.MeshStandardMaterial({ color: p.forest, roughness: 0.85, flatShading: true }),
+      0.21
+    );
+    makeInstanced(
+      byKind.rock,
+      new THREE.DodecahedronGeometry(0.15, 0),
+      new THREE.MeshStandardMaterial({ color: p.rock, roughness: 0.95, flatShading: true }),
+      0.08
+    );
+    makeInstanced(
+      byKind.crystal,
+      new THREE.OctahedronGeometry(0.14, 0),
+      new THREE.MeshStandardMaterial({
+        color: p.accent,
+        emissive: p.accent,
+        emissiveIntensity: 0.45,
+        roughness: 0.2,
+        flatShading: true,
+      }),
+      0.16
+    );
+  }
+
+  private buildWeather(world: WorldMap): void {
+    const count = this.quality === 'high' ? (world.weather === 'clear' ? 70 : 260) : 90;
+    const positions = new Float32Array(count * 3);
+    const velocities = new Float32Array(count);
+
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * WORLD_SIZE * 1.4;
+      positions[i * 3 + 1] = Math.random() * 8 + 0.5;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * WORLD_SIZE * 1.4;
+      velocities[i] = 0.6 + Math.random() * 1.2;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+    const color =
+      world.weather === 'embers'
+        ? '#ff9447'
+        : world.weather === 'snow'
+        ? '#ffffff'
+        : world.weather === 'storm' || world.weather === 'rain'
+        ? '#a7c8eb'
+        : world.palette.sunColor;
+
+    const size = world.weather === 'mist' ? 0.24 : world.weather === 'embers' ? 0.14 : 0.11;
+    const mat = new THREE.PointsMaterial({
+      color,
+      size,
+      transparent: true,
+      opacity: world.weather === 'clear' ? 0.28 : 0.62,
+      sizeAttenuation: false,
+    });
+
+    this.weatherPoints = new THREE.Points(geo, mat);
+    this.weatherVelocities = velocities;
+    this.worldGroup.add(this.weatherPoints);
+  }
+
+  private updateCameraTransform(): void {
+    const dist = 26;
+    const cosE = Math.cos(this.currentElevation);
+    const x = this.panX + Math.sin(this.currentAzimuth) * cosE * dist;
+    const y = Math.sin(this.currentElevation) * dist;
+    const z = this.panZ + Math.cos(this.currentAzimuth) * cosE * dist;
+
+    this.camera.position.set(x, y, z);
+    this.camera.lookAt(this.panX, 0.35, this.panZ);
+    this.camera.zoom = this.currentZoom;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private projectLandmarks(force = false): void {
+    const now = performance.now();
+    if (!force && now - this.lastProjectionTime < 32) return;
+    this.lastProjectionTime = now;
+    if (!this.callbacks.onLandmarksProjected || this.landmarkBeacons.length === 0) return;
+
+    const items: ProjectedLandmark[] = this.landmarkBeacons.map(({ mesh, landmark }) => {
+      this.scratchVec.copy(mesh.position);
+      this.scratchVec.y += 0.55;
+      this.scratchVec.project(this.camera);
+      return {
+        landmark,
+        x: (this.scratchVec.x * 0.5 + 0.5) * this.width,
+        y: (-this.scratchVec.y * 0.5 + 0.5) * this.height,
+        visible: this.scratchVec.z >= -1 && this.scratchVec.z <= 1,
+      };
+    });
+    this.callbacks.onLandmarksProjected(items);
+  }
+
+  private loop = (): void => {
+    if (this.disposed) return;
+    this.rafId = requestAnimationFrame(this.loop);
+
+    if (document.hidden) return;
+
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - this.lastFrameTime) / 1000);
+    this.lastFrameTime = now;
+
+    const audio = this.getAudioFrame();
+    this.clockTime += dt * (1 + (audio.playing ? audio.energy * 0.85 : 0));
+
+    // Smooth camera interpolation (2D <-> 2.5D)
+    if (this.autoOrbit && this.viewMode === '2.5d') {
+      this.targetAzimuth += dt * 0.08;
+    }
+    const lerpFactor = Math.min(1, dt * 6.5);
+    this.currentElevation += (this.targetElevation - this.currentElevation) * lerpFactor;
+    this.currentAzimuth += (this.targetAzimuth - this.currentAzimuth) * lerpFactor;
+    this.currentZoom += (this.targetZoom - this.currentZoom) * lerpFactor;
+    this.panX += (this.targetPanX - this.panX) * lerpFactor;
+    this.panZ += (this.targetPanZ - this.panZ) * lerpFactor;
+    this.updateCameraTransform();
+
+    // Update GPU water shader uniforms
+    if (this.waterMaterial) {
+      this.waterMaterial.uniforms.uTime.value = this.clockTime;
+      this.waterMaterial.uniforms.uBass.value = audio.bass;
+      this.waterMaterial.uniforms.uEnergy.value = audio.energy;
+    }
+
+    // Pulse landmarks gently with live beat / highlight active song section
+    const playProgress = audio.duration > 0 ? audio.currentTime / audio.duration : -1;
+    for (let i = 0; i < this.landmarkBeacons.length; i++) {
+      const { mesh, ring, landmark } = this.landmarkBeacons[i];
+      const active = playProgress >= 0 && Math.abs(playProgress - landmark.t) < 0.08;
+      const pulse = 1 + audio.beat * 0.35 + (active ? 0.5 + Math.sin(this.clockTime * 6) * 0.25 : 0);
+      ring.scale.setScalar(pulse);
+      mesh.scale.y = 1 + (active ? 0.28 : audio.bass * 0.14);
+    }
+
+    // Drift weather particles
+    if (this.weatherPoints && this.weatherVelocities && this.currentWorld) {
+      const attr = this.weatherPoints.geometry.attributes.position as THREE.BufferAttribute;
+      const arr = attr.array as Float32Array;
+      const weather = this.currentWorld.weather;
+      const speedMult = weather === 'storm' ? 5.2 : weather === 'rain' ? 3.8 : weather === 'embers' ? -1.1 : 0.7;
+      for (let i = 0; i < this.weatherVelocities.length; i++) {
+        const v = this.weatherVelocities[i];
+        arr[i * 3 + 1] -= dt * v * speedMult;
+        if (weather === 'mist' || weather === 'clear') {
+          arr[i * 3] += dt * v * 0.25;
+        }
+        if (arr[i * 3 + 1] < 0.2) arr[i * 3 + 1] = 8.5;
+        if (arr[i * 3 + 1] > 8.8) arr[i * 3 + 1] = 0.4;
+        if (arr[i * 3] > WORLD_SIZE * 0.7) arr[i * 3] = -WORLD_SIZE * 0.7;
+      }
+      attr.needsUpdate = true;
+    }
+
+    this.renderer.render(this.scene, this.camera);
+    this.projectLandmarks();
+
+    // FPS reporter
+    this.fpsFrames++;
+    if (now - this.fpsLastReport >= 500) {
+      const fps = Math.round((this.fpsFrames * 1000) / (now - this.fpsLastReport));
+      this.callbacks.onFPS?.(fps);
+      this.fpsFrames = 0;
+      this.fpsLastReport = now;
+    }
+  };
+
+  public dispose(): void {
+    this.disposed = true;
+    if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+    const dom = this.renderer.domElement;
+    dom.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    dom.removeEventListener('wheel', this.onWheel);
+    window.removeEventListener('resize', this.onResize);
+    this.clearWorld();
+    this.renderer.dispose();
+    if (dom.parentNode === this.container) {
+      this.container.removeChild(dom);
+    }
+  }
+}
