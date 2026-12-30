@@ -1,4 +1,4 @@
-import { AudioDNA, Landmark, PropPlacement, WorldMap } from '../types';
+import { AudioDNA, Landmark, LandmarkKind, PropPlacement, RegionLabel, WorldMap } from '../types';
 import { fbm2D, mulberry32, ridgedFbm2D } from './noise';
 import { selectPalette, selectWeather } from './palettes';
 
@@ -60,6 +60,13 @@ function classifyBiome(
   if (h > 0.49) return BIOME_INDEX.highland;
   if (localMoisture > 0.46 - dna.bass * 0.14) return BIOME_INDEX.forest;
   return BIOME_INDEX.meadow;
+}
+
+function pickLandmarkKind(index: number, h: number, seaLevel: number, dna: AudioDNA): LandmarkKind {
+  if (h < seaLevel + 0.085) return index === 0 ? 'harbor' : 'lighthouse';
+  if (h > 0.68) return dna.arousal > 0.58 ? 'tower' : 'summit';
+  if (dna.valence > 0.54) return index % 2 === 0 ? 'observatory' : 'campfire';
+  return index % 2 === 0 ? 'ruins' : 'tower';
 }
 
 export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
@@ -196,10 +203,12 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
     }
 
     const h = sampleH(bestX, bestZ);
+    const kind = pickLandmarkKind(i, h, seaLevel, dna);
     const name = dna.landmarkNames[i] ?? peak.label;
 
     return {
       id: `lm-${i}-${dna.level}`,
+      kind,
       name,
       x: bestX,
       z: bestZ,
@@ -306,6 +315,52 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
     }
   }
 
+  // Compute 3 non-overlapping cartographic region labels across elevation bands
+  const regionNames =
+    dna.regionNames.length >= 3
+      ? dna.regionNames
+      : ['Coastal Reach', 'Central Highlands', 'Summit Ridge'];
+  const regions: RegionLabel[] = [];
+  const bands: Array<[number, number]> = [
+    [seaLevel + 0.02, seaLevel + 0.16],
+    [seaLevel + 0.16, 0.58],
+    [0.58, 1.0],
+  ];
+  bands.forEach(([minH, maxH], bi) => {
+    let sumX = 0;
+    let sumZ = 0;
+    let count = 0;
+    for (let gz = 6; gz < resolution - 6; gz += 3) {
+      for (let gx = 6; gx < resolution - 6; gx += 3) {
+        const h = heights[gz * resolution + gx];
+        if (h >= minH && h <= maxH) {
+          sumX += gx / (resolution - 1) - 0.5;
+          sumZ += gz / (resolution - 1) - 0.5;
+          count++;
+        }
+      }
+    }
+    if (count === 0) return;
+    let rx = sumX / count;
+    let rz = sumZ / count;
+    // Nudge slightly apart if too close to another region label
+    for (const other of regions) {
+      const d = Math.hypot(rx - other.x, rz - other.z);
+      if (d < 0.22) {
+        const ang = bi * 2.1 + (dna.seed % 10);
+        rx = Math.max(-0.38, Math.min(0.38, rx + Math.cos(ang) * 0.22));
+        rz = Math.max(-0.38, Math.min(0.38, rz + Math.sin(ang) * 0.22));
+      }
+    }
+    regions.push({
+      id: `rg-${bi}-${dna.level}`,
+      name: regionNames[bi],
+      x: rx,
+      z: rz,
+      height: sampleH(rx, rz),
+    });
+  });
+
   return {
     dna,
     resolution,
@@ -316,6 +371,7 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
     palette,
     weather,
     landmarks,
+    regions,
     props,
     dominantBiome: BIOME_LABELS[domIdx],
     river,
