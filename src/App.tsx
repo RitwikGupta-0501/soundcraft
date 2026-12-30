@@ -18,6 +18,7 @@ export function App() {
   const [quality, setQuality] = useState<QualityMode>('high');
   const [fps, setFps] = useState<number>(60);
   const [azimuthRad, setAzimuthRad] = useState<number>(Math.PI * 0.25);
+  const [activeWeatherLabel, setActiveWeatherLabel] = useState<string>('');
   const [showSidebar, setShowSidebar] = useState(true);
   const [projectedLandmarks, setProjectedLandmarks] = useState<ProjectedLandmark[]>([]);
   const [projectedRegions, setProjectedRegions] = useState<ProjectedRegion[]>([]);
@@ -43,6 +44,7 @@ export function App() {
       onLandmarksProjected: setProjectedLandmarks,
       onRegionsProjected: setProjectedRegions,
       onAzimuthChange: setAzimuthRad,
+      onActiveWeatherChange: (w, label) => setActiveWeatherLabel(`${w} · ${label}`),
     });
     engineRef.current = engine;
 
@@ -169,6 +171,7 @@ export function App() {
           currentTime={player.currentTime}
           duration={player.duration}
           viewMode={viewMode}
+          weatherLabel={activeWeatherLabel}
           onTogglePlay={player.togglePlay}
           onSeek={player.seek}
         />

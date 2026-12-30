@@ -8,6 +8,7 @@ interface PlayerBarProps {
   currentTime: number;
   duration: number;
   viewMode: ViewMode;
+  weatherLabel?: string;
   onTogglePlay: () => void;
   onSeek: (timeSec: number) => void;
 }
@@ -18,6 +19,7 @@ export function PlayerBar({
   currentTime,
   duration,
   viewMode,
+  weatherLabel,
   onTogglePlay,
   onSeek,
 }: PlayerBarProps) {
@@ -52,7 +54,9 @@ export function PlayerBar({
 
       <div className="bar-meta">
         <span>
-          {viewMode === '2d'
+          {weatherLabel
+            ? weatherLabel
+            : viewMode === '2d'
             ? 'Drag to pan · Scroll to zoom'
             : 'Drag to orbit · Shift+drag pan'}
         </span>

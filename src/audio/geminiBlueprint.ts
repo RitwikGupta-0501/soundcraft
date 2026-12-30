@@ -5,6 +5,7 @@ import {
   LandmarkDirective,
   LandmarkKind,
   TerrainField,
+  WeatherInterval,
   WeatherType,
   WorldBlueprint,
 } from '../types';
@@ -91,16 +92,25 @@ export async function generateGeminiBlueprint(
     model
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
+  const energyArc = [0, 0.2, 0.4, 0.6, 0.8, 0.98]
+    .map((t) => {
+      const idx = Math.min(dna.timeline.length - 1, Math.floor(t * (dna.timeline.length - 1)));
+      const s = dna.timeline[idx];
+      return s ? `${Math.round(s.time)}s:${s.energy.toFixed(2)}` : '';
+    })
+    .filter(Boolean)
+    .join(', ');
+
   const prompt = `You are the creative worldbuilder and art director for Soundcraft — a living 3D miniature world sculpted from a single song.
 
-The physical terrain ALREADY EXISTS (generated directly from the song's audio acoustics and waveform graph). Your job is to DRESS this existing landscape with biomes, colors, weather, naming, landmarks, and an optional centerpiece structure so the world feels unmistakably alive and true to the song's heart.
+The physical terrain ALREADY EXISTS (generated directly from the song's acoustics using multi-noise splines). Your job is to DRESS this existing landscape with biomes, colors, dynamic weather across timestamps, naming, landmarks, and an optional centerpiece structure so the world feels unmistakably alive and true to the song's heart.
 
 Think like a cinematographer and fantasy cartographer: surprise the listener with cohesive, atmospheric color stories (e.g., windswept autumn heather under slate skies, ochre desert canyon at golden hour, bioluminescent jade lagoon in warm rain, misty indigo fjord, sun-bleached cliffside coast, electric midnight harbor — whatever genuinely embodies this song).
 
-THE EXISTING TERRAIN (already shaped by the song)
+THE EXISTING TERRAIN
 - Land coverage: ${Math.round(summary.landRatio * 100)}% of the map
 - Highest peak: ${summary.maxHeight.toFixed(2)} (0-1 scale) | Ruggedness: ${summary.ruggedness.toFixed(2)}
-- River present: ${summary.hasRiver ? 'yes' : 'no'} | Music projection: ${summary.graphProjection}
+- River present: ${summary.hasRiver ? 'yes' : 'no'}
 - Available peaks (featureIndex 0..${Math.max(0, features.peaks.length - 1)}): ${features.peaks.length}
 - Available valleys (featureIndex 0..${Math.max(0, features.valleys.length - 1)}): ${features.valleys.length}
 - Available coastal coves (featureIndex 0..${Math.max(0, features.coasts.length - 1)}): ${features.coasts.length}
@@ -111,6 +121,7 @@ Duration: ${Math.round(dna.duration)}s
 Tempo: ${dna.bpm} BPM | Key: ${dna.key}
 Energy: ${dna.energy.toFixed(2)} | Valence: ${dna.valence.toFixed(2)} | Arousal: ${dna.arousal.toFixed(2)}
 Brightness: ${dna.brightness.toFixed(2)} | Grit: ${dna.grit.toFixed(2)} | Groove: ${dna.danceability.toFixed(2)}
+Energy arc (time:energy): ${energyArc}
 
 LYRICS
 ${input.lyrics.trim() ? input.lyrics.slice(0, 2200) : '(No lyrics available — dream up the world from the title, artist vibe, and sound alone.)'}
@@ -120,6 +131,8 @@ CENTERPIECE OPTIONS ("none" is completely valid for natural, understated worlds!
 
 WEATHER OPTIONS
 - "clear", "mist", "rain", "snow", "storm", "embers"
+
+Create 3 to 6 contiguous weatherTimeline intervals covering 0s to ${Math.round(dna.duration)}s so the sky & weather evolve naturally with the song's arc.
 
 LANDMARK KINDS (choose 1 to 6 total — pick ONLY the real features that deserve a landmark!)
 - "harbor", "lighthouse", "ruins", "tower", "summit", "observatory", "campfire"
@@ -131,6 +144,9 @@ Respond ONLY with a single valid JSON object:
   "themes": ["Theme 1", "Theme 2"],
   "hero": "none" | "volcano" | "crystal_spire" | "sunken_arch" | "alpine_sanctuary",
   "weather": "clear" | "mist" | "rain" | "snow" | "storm" | "embers",
+  "weatherTimeline": [
+    { "startSec": 0, "endSec": 45, "weather": "mist", "label": "Hushed dawn" }
+  ],
   "palette": {
     "sky": "#rrggbb",
     "fog": "#rrggbb",
@@ -209,6 +225,31 @@ Respond ONLY with a single valid JSON object:
       }
     }
 
+    const weatherTimeline: WeatherInterval[] = [];
+    if (Array.isArray(parsed.weatherTimeline)) {
+      for (const item of parsed.weatherTimeline.slice(0, 8)) {
+        if (!item || typeof item !== 'object') continue;
+        const obj = item as Record<string, unknown>;
+        const w = String(obj.weather ?? '');
+        const startSec = clamp(obj.startSec, 0, dna.duration);
+        const endSec = clamp(obj.endSec, 0, dna.duration);
+        if (
+          VALID_WEATHERS.has(w as WeatherType) &&
+          startSec !== undefined &&
+          endSec !== undefined &&
+          endSec > startSec
+        ) {
+          weatherTimeline.push({
+            startSec,
+            endSec,
+            weather: w as WeatherType,
+            label: String(obj.label || w).slice(0, 32),
+          });
+        }
+      }
+      weatherTimeline.sort((a, b) => a.startSec - b.startSec);
+    }
+
     const blueprint: WorldBlueprint = {
       worldTitle: String(parsed.worldTitle || `${dna.trackTitle} Isle`),
       worldSubtitle: String(parsed.worldSubtitle || 'Art-directed by Gemini'),
@@ -219,6 +260,7 @@ Respond ONLY with a single valid JSON object:
       weather: VALID_WEATHERS.has(weatherRaw as WeatherType)
         ? (weatherRaw as WeatherType)
         : 'clear',
+      weatherTimeline: weatherTimeline.length > 0 ? weatherTimeline : undefined,
       palette: sanitizePalette(parsed.palette),
       overlay: {
         forestDensity: clamp(rawOverlay.forestDensity, 0.1, 0.95),

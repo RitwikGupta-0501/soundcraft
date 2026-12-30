@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Landmark, LiveAudioFrame, QualityMode, RegionLabel, ViewMode, WorldMap } from '../types';
+import { Landmark, LiveAudioFrame, QualityMode, RegionLabel, ViewMode, WeatherType, WorldMap } from '../types';
 import { BIOME_INDEX } from '../world/generator';
 import { createHeroStructure, BuiltHero } from './heroStructures';
 import { createLandmarkMesh } from './landmarks';
@@ -27,6 +27,7 @@ export interface EngineCallbacks {
   onLandmarksProjected?: (items: ProjectedLandmark[]) => void;
   onRegionsProjected?: (items: ProjectedRegion[]) => void;
   onAzimuthChange?: (azimuthRad: number) => void;
+  onActiveWeatherChange?: (weather: WeatherType, label: string) => void;
 }
 
 export class SoundcraftEngine {
@@ -46,6 +47,8 @@ export class SoundcraftEngine {
   private currentSkyColor = new THREE.Color('#182436');
   private lightningFlash = 0;
   private lastLightningTime = 0;
+  private activeWeather: WeatherType = 'clear';
+  private activeWeatherLabel = 'clear';
   private landmarkBeacons: Array<{
     group: THREE.Group;
     ring: THREE.Mesh;
@@ -502,6 +505,9 @@ export class SoundcraftEngine {
     }));
 
     // 8. Weather particles
+    this.activeWeather = world.weather;
+    this.activeWeatherLabel = world.weatherTimeline[0]?.label ?? world.weather;
+    this.callbacks.onActiveWeatherChange?.(this.activeWeather, this.activeWeatherLabel);
     this.buildWeather(world);
 
     this.renderer.shadowMap.needsUpdate = true;
@@ -678,6 +684,33 @@ export class SoundcraftEngine {
     );
   }
 
+  private applyWeatherVisuals(weather: WeatherType): void {
+    if (!this.weatherPoints || !this.currentWorld) return;
+    const mat = this.weatherPoints.material as THREE.PointsMaterial;
+    const color =
+      weather === 'embers'
+        ? '#ff9447'
+        : weather === 'snow'
+        ? '#ffffff'
+        : weather === 'storm' || weather === 'rain'
+        ? '#a7c8eb'
+        : this.currentWorld.palette.sunColor;
+    const size =
+      weather === 'mist'
+        ? 6.5
+        : weather === 'embers'
+        ? 4.2
+        : weather === 'snow'
+        ? 3.8
+        : weather === 'storm' || weather === 'rain'
+        ? 3.2
+        : 2.6;
+    mat.color.set(color);
+    mat.size = size;
+    mat.opacity = weather === 'clear' ? 0.3 : weather === 'mist' ? 0.38 : 0.78;
+    mat.needsUpdate = true;
+  }
+
   private buildWeather(world: WorldMap): void {
     const count = this.quality === 'high' ? (world.weather === 'clear' ? 70 : 260) : 90;
     const positions = new Float32Array(count * 3);
@@ -789,6 +822,20 @@ export class SoundcraftEngine {
     const audio = this.getAudioFrame();
     const playProgress = audio.duration > 0 ? audio.currentTime / audio.duration : -1;
 
+    // Resolve active weather from Gemini's weatherTimeline at current song timestamp
+    if (this.currentWorld && this.currentWorld.weatherTimeline.length > 0) {
+      const tSec = Math.max(0, audio.currentTime);
+      const match =
+        this.currentWorld.weatherTimeline.find((w) => tSec >= w.startSec && tSec < w.endSec) ??
+        this.currentWorld.weatherTimeline[0];
+      if (match.weather !== this.activeWeather || match.label !== this.activeWeatherLabel) {
+        this.activeWeather = match.weather;
+        this.activeWeatherLabel = match.label;
+        this.applyWeatherVisuals(match.weather);
+        this.callbacks.onActiveWeatherChange?.(match.weather, match.label);
+      }
+    }
+
     // Sample current song timeline intensity for dynamic weather/sky progression
     let sectionIntensity = this.currentWorld?.dna.energy ?? 0.4;
     if (this.currentWorld && playProgress >= 0 && this.currentWorld.dna.timeline.length > 0) {
@@ -803,7 +850,7 @@ export class SoundcraftEngine {
     if (
       audio.playing &&
       this.currentWorld &&
-      (this.currentWorld.weather === 'storm' || this.currentWorld.hero?.kind === 'volcano') &&
+      (this.activeWeather === 'storm' || this.currentWorld.hero?.kind === 'volcano') &&
       audio.beat > 0.72 &&
       sectionIntensity > 0.55 &&
       now - this.lastLightningTime > 1200
@@ -813,11 +860,11 @@ export class SoundcraftEngine {
     }
     this.lightningFlash = Math.max(0, this.lightningFlash - dt * 3.8);
 
-    // Only darken the sky dynamically during storm/rain/ember tracks (keep bright worlds bright!)
+    // Only darken the sky dynamically during storm/rain/ember weather (keep bright worlds bright!)
     const isDarkWeather =
-      this.currentWorld?.weather === 'storm' ||
-      this.currentWorld?.weather === 'rain' ||
-      this.currentWorld?.weather === 'embers';
+      this.activeWeather === 'storm' ||
+      this.activeWeather === 'rain' ||
+      this.activeWeather === 'embers';
     const storminess =
       audio.playing && isDarkWeather
         ? Math.max(0, Math.min(1, (sectionIntensity - 0.42) * 0.85))
@@ -882,7 +929,7 @@ export class SoundcraftEngine {
     if (this.weatherPoints && this.weatherVelocities && this.currentWorld) {
       const attr = this.weatherPoints.geometry.attributes.position as THREE.BufferAttribute;
       const arr = attr.array as Float32Array;
-      const weather = this.currentWorld.weather;
+      const weather = this.activeWeather;
       const baseSpeed =
         weather === 'storm' ? 5.2 : weather === 'rain' ? 3.8 : weather === 'embers' ? -1.1 : 0.7;
       const speedMult = baseSpeed * (0.65 + sectionIntensity * 0.95);

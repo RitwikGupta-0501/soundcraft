@@ -125,6 +125,10 @@ export function applyOverlay(
     ? { ...basePalette, ...blueprint.palette, name: 'Gemini Custom' }
     : basePalette;
   const weather = blueprint?.weather ?? selectWeather(dna);
+  const weatherTimeline =
+    blueprint?.weatherTimeline && blueprint.weatherTimeline.length > 0
+      ? blueprint.weatherTimeline
+      : [{ startSec: 0, endSec: dna.duration, weather, label: weather }];
 
   const volcanicPeaks =
     blueprint?.overlay?.volcanicPeaks ??
@@ -332,6 +336,7 @@ export function applyOverlay(
     elevationScale,
     palette,
     weather,
+    weatherTimeline,
     worldTitle,
     worldSubtitle,
     themes,

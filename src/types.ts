@@ -131,12 +131,20 @@ export interface ColorPalette {
   ambientColor: string;
 }
 
+export interface WeatherInterval {
+  startSec: number;
+  endSec: number;
+  weather: WeatherType;
+  label: string;
+}
+
 export interface WorldBlueprint {
   worldTitle: string;
   worldSubtitle: string;
   themes: string[];
   hero: HeroFormationKind | 'none';
   weather: WeatherType;
+  weatherTimeline?: WeatherInterval[];
   palette?: Partial<ColorPalette>;
   overlay?: {
     forestDensity?: number;
@@ -209,6 +217,7 @@ export interface WorldMap {
   elevationScale: number;
   palette: ColorPalette;
   weather: WeatherType;
+  weatherTimeline: WeatherInterval[];
   worldTitle: string;
   worldSubtitle: string;
   themes: string[];
