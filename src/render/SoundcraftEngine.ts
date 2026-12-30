@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Landmark, LiveAudioFrame, QualityMode, RegionLabel, ViewMode, WorldMap } from '../types';
 import { BIOME_INDEX } from '../world/generator';
+import { createHeroStructure, BuiltHero } from './heroStructures';
 import { createLandmarkMesh } from './landmarks';
 import { WATER_FRAGMENT_SHADER, WATER_VERTEX_SHADER } from './shaders/water';
 
@@ -38,6 +39,12 @@ export class SoundcraftEngine {
 
   private waterMaterial: THREE.ShaderMaterial | null = null;
   private heightTexture: THREE.DataTexture | null = null;
+  private heroVisual: BuiltHero | null = null;
+  private baseSkyColor = new THREE.Color('#182436');
+  private stormSkyColor = new THREE.Color('#0c111b');
+  private currentSkyColor = new THREE.Color('#182436');
+  private lightningFlash = 0;
+  private lastLightningTime = 0;
   private landmarkBeacons: Array<{
     group: THREE.Group;
     ring: THREE.Mesh;
@@ -274,6 +281,7 @@ export class SoundcraftEngine {
       this.heightTexture = null;
     }
     this.waterMaterial = null;
+    this.heroVisual = null;
     this.landmarkBeacons = [];
     this.regionAnchors = [];
     this.weatherPoints = null;
@@ -286,7 +294,9 @@ export class SoundcraftEngine {
     const p = world.palette;
 
     // Clean neutral lighting so biome colors stay crisp and true
-    this.scene.background = new THREE.Color(p.sky);
+    this.baseSkyColor.set(p.sky);
+    this.currentSkyColor.copy(this.baseSkyColor);
+    this.scene.background = this.currentSkyColor;
     this.scene.fog = new THREE.FogExp2(p.fog, this.viewMode === '2d' ? 0.0 : 0.003);
     this.sunLight.color.set('#fff9ef');
     this.ambientLight.color.set('#c4d4e4');
@@ -414,8 +424,21 @@ export class SoundcraftEngine {
     // 4. Instanced Props
     this.buildInstancedProps(world, yScale);
 
-    // 5. Distinct Procedural 3D Landmark Models
+    // 4b. Signature Hero Centerpiece (Volcano, Crystal Spire, Sunken Arch, Alpine Sanctuary)
     const accentCol = new THREE.Color(p.accent);
+    const heroY =
+      world.hero.kind === 'sunken_arch'
+        ? 0.0
+        : Math.max(0.08, (world.hero.height - world.seaLevel) * yScale);
+    this.heroVisual = createHeroStructure(world.hero.kind, accentCol, this.quality === 'high');
+    this.heroVisual.group.position.set(
+      world.hero.x * WORLD_SIZE,
+      heroY,
+      world.hero.z * WORLD_SIZE
+    );
+    this.worldGroup.add(this.heroVisual.group);
+
+    // 5. Distinct Procedural 3D Landmark Models
     const orderedLandmarks = [...world.landmarks].sort((a, b) => a.t - b.t);
     const trailPts: THREE.Vector3[] = [];
 
@@ -655,7 +678,62 @@ export class SoundcraftEngine {
     this.lastFrameTime = now;
 
     const audio = this.getAudioFrame();
-    this.clockTime += dt * (1 + (audio.playing ? audio.energy * 0.85 : 0));
+    const playProgress = audio.duration > 0 ? audio.currentTime / audio.duration : -1;
+
+    // Sample current song timeline intensity for dynamic weather/sky progression
+    let sectionIntensity = this.currentWorld?.dna.energy ?? 0.4;
+    if (this.currentWorld && playProgress >= 0 && this.currentWorld.dna.timeline.length > 0) {
+      const tl = this.currentWorld.dna.timeline;
+      const idx = Math.min(tl.length - 1, Math.floor(playProgress * (tl.length - 1)));
+      sectionIntensity = tl[idx].energy * 0.65 + audio.energy * 0.35;
+    }
+
+    this.clockTime += dt * (1 + (audio.playing ? sectionIntensity * 0.95 : 0));
+
+    // Beat-synced lightning flashes during intense storm/volcanic sections
+    if (
+      audio.playing &&
+      this.currentWorld &&
+      (this.currentWorld.weather === 'storm' || this.currentWorld.hero.kind === 'volcano') &&
+      audio.beat > 0.72 &&
+      sectionIntensity > 0.55 &&
+      now - this.lastLightningTime > 1200
+    ) {
+      this.lightningFlash = 0.85;
+      this.lastLightningTime = now;
+    }
+    this.lightningFlash = Math.max(0, this.lightningFlash - dt * 3.8);
+
+    // Smoothly shift sky darkness & sun intensity with live song pace/intensity
+    const storminess = audio.playing ? Math.max(0, Math.min(1, (sectionIntensity - 0.35) * 0.9)) : 0;
+    this.currentSkyColor.copy(this.baseSkyColor).lerp(this.stormSkyColor, storminess * 0.48);
+    if (this.lightningFlash > 0.02) {
+      this.currentSkyColor.lerp(this.scratchColor.set('#dbeafe'), this.lightningFlash * 0.55);
+    }
+    this.scene.background = this.currentSkyColor;
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.copy(this.currentSkyColor);
+      this.scene.fog.density =
+        this.viewMode === '2d' ? 0.0 : 0.0025 + storminess * 0.0045;
+    }
+    this.sunLight.intensity = 1.65 - storminess * 0.38 + this.lightningFlash * 2.4;
+
+    // Animate hero centerpiece (volcano lava glow, floating crystal/orb)
+    if (this.heroVisual && this.currentWorld) {
+      if (this.heroVisual.glowLight) {
+        const baseGlow = this.currentWorld.hero.kind === 'volcano' ? 3.8 : 2.8;
+        this.heroVisual.glowLight.intensity = baseGlow + audio.bass * 4.5 + audio.beat * 3.0;
+      }
+      if (this.heroVisual.core) {
+        if (this.currentWorld.hero.kind === 'crystal_spire') {
+          this.heroVisual.core.rotation.y += dt * (0.4 + audio.energy * 1.1);
+        } else if (this.currentWorld.hero.kind === 'volcano') {
+          this.heroVisual.core.scale.setScalar(1 + audio.bass * 0.08);
+        } else if (this.currentWorld.hero.kind === 'sunken_arch') {
+          this.heroVisual.core.position.y = 0.55 + Math.sin(this.clockTime * 2.1) * 0.08;
+        }
+      }
+    }
 
     if (this.autoOrbit && this.viewMode === '2.5d') {
       this.targetAzimuth += dt * 0.08;
@@ -674,7 +752,6 @@ export class SoundcraftEngine {
       this.waterMaterial.uniforms.uEnergy.value = audio.energy;
     }
 
-    const playProgress = audio.duration > 0 ? audio.currentTime / audio.duration : -1;
     for (let i = 0; i < this.landmarkBeacons.length; i++) {
       const { ring, beacon, landmark } = this.landmarkBeacons[i];
       const active = playProgress >= 0 && Math.abs(playProgress - landmark.t) < 0.08;
@@ -689,13 +766,15 @@ export class SoundcraftEngine {
       const attr = this.weatherPoints.geometry.attributes.position as THREE.BufferAttribute;
       const arr = attr.array as Float32Array;
       const weather = this.currentWorld.weather;
-      const speedMult =
+      const baseSpeed =
         weather === 'storm' ? 5.2 : weather === 'rain' ? 3.8 : weather === 'embers' ? -1.1 : 0.7;
+      const speedMult = baseSpeed * (0.65 + sectionIntensity * 0.95);
+      const windX = audio.playing ? (sectionIntensity - 0.3) * 1.4 : 0.25;
       for (let i = 0; i < this.weatherVelocities.length; i++) {
         const v = this.weatherVelocities[i];
         arr[i * 3 + 1] -= dt * v * speedMult;
-        if (weather === 'mist' || weather === 'clear') {
-          arr[i * 3] += dt * v * 0.25;
+        if (weather === 'mist' || weather === 'clear' || weather === 'storm' || weather === 'rain') {
+          arr[i * 3] += dt * v * windX;
         }
         if (arr[i * 3 + 1] < 0.2) arr[i * 3 + 1] = 8.5;
         if (arr[i * 3 + 1] > 8.8) arr[i * 3 + 1] = 0.4;

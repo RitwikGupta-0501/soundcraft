@@ -108,6 +108,11 @@ export function Sidebar({
               value={currentWorld?.weather ?? 'clear'}
               style={{ textTransform: 'capitalize' }}
             />
+            <StatBox
+              label="Centerpiece"
+              value={currentWorld?.hero.name ?? '—'}
+              style={{ fontSize: 11.5 }}
+            />
           </div>
 
           <TagList tags={activeDNA.tags} />
