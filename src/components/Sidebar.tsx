@@ -128,6 +128,9 @@ export function Sidebar({
             />
           </div>
           <TagList tags={world.themes} />
+          <div className="demo-meta" style={{ textAlign: 'center', marginTop: 2 }}>
+            Palette: <strong>{world.palette.name}</strong>
+          </div>
         </div>
       )}
 

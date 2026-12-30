@@ -5,7 +5,8 @@ import { createHeroStructure, BuiltHero } from './heroStructures';
 import { createLandmarkMesh } from './landmarks';
 import { WATER_FRAGMENT_SHADER, WATER_VERTEX_SHADER } from './shaders/water';
 
-const WORLD_SIZE = 16;
+const WORLD_SIZE = 22;
+const CUBE_BASE_Y = -2.6;
 
 export interface ProjectedLandmark {
   landmark: Landmark;
@@ -96,7 +97,7 @@ export class SoundcraftEngine {
   private fpsLastReport = performance.now();
   private width = 1;
   private height = 1;
-  private frustumSize = 18.5;
+  private frustumSize = 26.5;
   private lastProjectionTime = 0;
 
   constructor(
@@ -398,9 +399,9 @@ export class SoundcraftEngine {
       this.worldGroup.add(riverMesh);
     }
 
-    // 3. GPU-Animated Water Plane with Shoreline Foam
-    const waterSegs = this.quality === 'high' ? 48 : 20;
-    const waterGeo = new THREE.PlaneGeometry(WORLD_SIZE * 1.65, WORLD_SIZE * 1.65, waterSegs, waterSegs);
+    // 3. GPU-Animated Water Plane BOUNDED cleanly to the diorama cube
+    const waterSegs = this.quality === 'high' ? 52 : 24;
+    const waterGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, waterSegs, waterSegs);
     this.waterMaterial = new THREE.ShaderMaterial({
       vertexShader: WATER_VERTEX_SHADER,
       fragmentShader: WATER_FRAGMENT_SHADER,
@@ -420,6 +421,9 @@ export class SoundcraftEngine {
     waterMesh.rotation.x = -Math.PI / 2;
     waterMesh.position.y = 0;
     this.worldGroup.add(waterMesh);
+
+    // 3b. Diorama Cube Cutaway Walls (terrain strata + translucent water slice + bottom cap)
+    this.buildCubeFrame(world, yScale);
 
     // 4. Instanced Props
     this.buildInstancedProps(world, yScale);
@@ -502,6 +506,109 @@ export class SoundcraftEngine {
 
     this.renderer.shadowMap.needsUpdate = true;
     this.projectOverlays(true);
+  }
+
+  private buildCubeFrame(world: WorldMap, yScale: number): void {
+    const res = world.resolution;
+    const half = WORLD_SIZE / 2;
+    const positions: number[] = [];
+    const colors: number[] = [];
+
+    const topEarth = new THREE.Color(world.palette.rock).multiplyScalar(0.82);
+    const deepEarth = new THREE.Color(world.palette.rock).multiplyScalar(0.42);
+    const colA = new THREE.Color();
+    const colB = new THREE.Color();
+
+    const getTerrainY = (gx: number, gz: number) =>
+      Math.max(-0.55, (world.heights[gz * res + gx] - world.seaLevel) * yScale);
+
+    const pushWall = (
+      x0: number, z0: number, y0: number,
+      x1: number, z1: number, y1: number
+    ) => {
+      const t0 = Math.max(0, Math.min(1, (y0 - CUBE_BASE_Y) / 4.5));
+      const t1 = Math.max(0, Math.min(1, (y1 - CUBE_BASE_Y) / 4.5));
+      colA.copy(deepEarth).lerp(topEarth, t0);
+      colB.copy(deepEarth).lerp(topEarth, t1);
+
+      // Triangle 1
+      positions.push(x0, y0, z0, x1, y1, z1, x0, CUBE_BASE_Y, z0);
+      colors.push(colA.r, colA.g, colA.b, colB.r, colB.g, colB.b, deepEarth.r, deepEarth.g, deepEarth.b);
+      // Triangle 2
+      positions.push(x1, y1, z1, x1, CUBE_BASE_Y, z1, x0, CUBE_BASE_Y, z0);
+      colors.push(colB.r, colB.g, colB.b, deepEarth.r, deepEarth.g, deepEarth.b, deepEarth.r, deepEarth.g, deepEarth.b);
+    };
+
+    for (let i = 0; i < res - 1; i++) {
+      const u0 = (i / (res - 1)) * WORLD_SIZE - half;
+      const u1 = ((i + 1) / (res - 1)) * WORLD_SIZE - half;
+      // Front (+Z)
+      pushWall(u0, half, getTerrainY(i, res - 1), u1, half, getTerrainY(i + 1, res - 1));
+      // Back (-Z)
+      pushWall(u1, -half, getTerrainY(i + 1, 0), u0, -half, getTerrainY(i, 0));
+      // Right (+X)
+      pushWall(half, u1, getTerrainY(res - 1, i + 1), half, u0, getTerrainY(res - 1, i));
+      // Left (-X)
+      pushWall(-half, u0, getTerrainY(0, i), -half, u1, getTerrainY(0, i + 1));
+    }
+
+    const wallGeo = new THREE.BufferGeometry();
+    wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    wallGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    wallGeo.computeVertexNormals();
+    const wallMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.94,
+      metalness: 0.04,
+      flatShading: true,
+    });
+    const wallMesh = new THREE.Mesh(wallGeo, wallMat);
+    wallMesh.receiveShadow = true;
+    this.worldGroup.add(wallMesh);
+
+    // Bottom bedrock cap
+    const baseGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE);
+    baseGeo.rotateX(Math.PI / 2);
+    const baseMat = new THREE.MeshStandardMaterial({ color: deepEarth, roughness: 1 });
+    const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+    baseMesh.position.y = CUBE_BASE_Y;
+    this.worldGroup.add(baseMesh);
+
+    // Translucent ocean cube rim panels filling from bedrock floor up to y = 0
+    const waterWallH = Math.abs(CUBE_BASE_Y);
+    const waterSideMat = new THREE.MeshPhysicalMaterial({
+      color: world.palette.shallowWater,
+      transparent: true,
+      opacity: 0.42,
+      roughness: 0.15,
+      metalness: 0.05,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const makeWaterSide = (x: number, z: number, rotY: number) => {
+      const g = new THREE.PlaneGeometry(WORLD_SIZE, waterWallH);
+      const m = new THREE.Mesh(g, waterSideMat);
+      m.position.set(x, CUBE_BASE_Y / 2, z);
+      m.rotation.y = rotY;
+      this.worldGroup.add(m);
+    };
+    makeWaterSide(0, half + 0.01, 0);
+    makeWaterSide(0, -half - 0.01, Math.PI);
+    makeWaterSide(half + 0.01, 0, Math.PI / 2);
+    makeWaterSide(-half - 0.01, 0, -Math.PI / 2);
+
+    // Subtle crisp cube frame wireframe around the diorama slice
+    const boxGeo = new THREE.BoxGeometry(WORLD_SIZE + 0.04, waterWallH + 0.02, WORLD_SIZE + 0.04);
+    const edgeGeo = new THREE.EdgesGeometry(boxGeo);
+    const edgeMat = new THREE.LineBasicMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0.18,
+    });
+    const frame = new THREE.LineSegments(edgeGeo, edgeMat);
+    frame.position.y = CUBE_BASE_Y / 2;
+    this.worldGroup.add(frame);
+    boxGeo.dispose();
   }
 
   private buildInstancedProps(world: WorldMap, yScale: number): void {
@@ -620,7 +727,7 @@ export class SoundcraftEngine {
   }
 
   private updateCameraTransform(): void {
-    const dist = 26;
+    const dist = 34;
     const cosE = Math.cos(this.currentElevation);
     const x = this.panX + Math.sin(this.currentAzimuth) * cosE * dist;
     const y = Math.sin(this.currentElevation) * dist;

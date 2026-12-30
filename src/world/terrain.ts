@@ -24,24 +24,25 @@ function sampleTimeline(timeline: TimelineSample[], t: number): TimelineSample {
 }
 
 /**
- * Stage 1: Generates a PURE physical TerrainField strictly from the song's
- * acoustic DNA and timeline graph (zero lyrics, zero LLM, zero forced craters).
+ * Stage 1: Generates a PURE physical TerrainField spanning the FULL diorama cube
+ * strictly from the song's acoustic DNA and timeline graph (zero circular mask).
  */
-export function generateTerrain(dna: AudioDNA, resolution = 112): TerrainField {
+export function generateTerrain(dna: AudioDNA, resolution = 144): TerrainField {
   const rand = mulberry32(dna.seed);
   const elevNoise = new Simplex2D(dna.seed);
   const ridgeNoise = new Simplex2D(dna.seed + 409);
   const warpNoiseX = new Simplex2D(dna.seed + 71);
   const warpNoiseZ = new Simplex2D(dna.seed + 193);
 
-  const frequency = 1.6 + dna.arousal * 1.8 + Math.max(0, dna.bpm - 75) / 140;
+  // Slightly richer frequency across the larger cube for varied terrain
+  const frequency = 2.1 + dna.arousal * 1.95 + Math.max(0, dna.bpm - 75) / 135;
   const octaves = Math.max(4, Math.min(7, Math.round(4 + dna.grit * 2.4 + dna.arousal * 0.8)));
-  const persistence = 0.45 + dna.grit * 0.16;
-  const ridgeWeight = 0.22 + dna.energy * 0.34 + dna.grit * 0.28;
-  const domainWarp = 0.26 + dna.danceability * 0.34 + dna.brightness * 0.16;
-  const redistribution = 0.9 + (1 - dna.energy) * 0.65;
-  const seaLevel = 0.33 + (0.5 - dna.energy) * 0.14;
-  const elevationScale = 0.95 + dna.energy * 0.78 + dna.arousal * 0.38;
+  const persistence = 0.46 + dna.grit * 0.16;
+  const ridgeWeight = 0.24 + dna.energy * 0.34 + dna.grit * 0.28;
+  const domainWarp = 0.28 + dna.danceability * 0.34 + dna.brightness * 0.16;
+  const redistribution = 0.92 + (1 - dna.energy) * 0.58;
+  const seaLevel = 0.34 + (0.5 - dna.energy) * 0.12;
+  const elevationScale = 1.0 + dna.energy * 0.8 + dna.arousal * 0.38;
 
   const projectionIdx = dna.seed % 3;
   const graphProjection: 'linear' | 'radial' | 'diagonal' =
@@ -50,10 +51,10 @@ export function generateTerrain(dna: AudioDNA, resolution = 112): TerrainField {
   const cosG = Math.cos(graphAngle);
   const sinG = Math.sin(graphAngle);
 
-  const offsetX = (rand() - 0.5) * 180;
-  const offsetZ = (rand() - 0.5) * 180;
+  const offsetX = (rand() - 0.5) * 200;
+  const offsetZ = (rand() - 0.5) * 200;
 
-  // Pass 1: Merge song timeline graph with domain-warped 2D Simplex noise
+  // Pass 1: Merge song timeline graph with domain-warped 2D Simplex noise across full cube
   const rawNoise = new Float32Array(resolution * resolution);
   let minRaw = Infinity;
   let maxRaw = -Infinity;
@@ -69,23 +70,23 @@ export function generateTerrain(dna: AudioDNA, resolution = 112): TerrainField {
       if (graphProjection === 'linear') {
         songT = Math.max(0, Math.min(1, nx * cosG + nz * sinG + 0.5));
       } else if (graphProjection === 'radial') {
-        songT = Math.max(0, Math.min(1, Math.hypot(nx, nz) * 2.1));
+        songT = Math.max(0, Math.min(1, Math.hypot(nx, nz) * 1.9));
       } else {
-        songT = Math.max(0, Math.min(1, (nx * cosG - nz * sinG) * 0.8 + Math.sin(nz * 5.0) * 0.12 + 0.5));
+        songT = Math.max(0, Math.min(1, (nx * cosG - nz * sinG) * 0.85 + Math.sin(nz * 5.0) * 0.12 + 0.5));
       }
 
       const music = sampleTimeline(dna.timeline, songT);
       const localWarp = domainWarp * (0.75 + music.bass * 0.55);
-      const wx = (warpNoiseX.fbm(vx * 2.2 + offsetX, vz * 2.2 + offsetZ, 3) - 0.5) * localWarp;
-      const wz = (warpNoiseZ.fbm(vx * 2.2 + offsetX, vz * 2.2 + offsetZ, 3) - 0.5) * localWarp;
+      const wx = (warpNoiseX.fbm(vx * 2.5 + offsetX, vz * 2.5 + offsetZ, 3) - 0.5) * localWarp;
+      const wz = (warpNoiseZ.fbm(vx * 2.5 + offsetX, vz * 2.5 + offsetZ, 3) - 0.5) * localWarp;
 
       const sx = (vx + wx) * frequency + offsetX;
       const sz = (vz + wz) * frequency + offsetZ;
 
       const base = elevNoise.fbm(sx, sz, octaves, 2.04, persistence);
       const ridge = ridgeNoise.ridgedFbm(
-        sx * (1.05 + music.treble * 0.35),
-        sz * (1.05 + music.treble * 0.35),
+        sx * (1.08 + music.treble * 0.35),
+        sz * (1.08 + music.treble * 0.35),
         Math.max(3, octaves - 1),
         2.08,
         persistence
@@ -102,36 +103,18 @@ export function generateTerrain(dna: AudioDNA, resolution = 112): TerrainField {
     }
   }
 
-  // Pass 2: Full [0..1] normalization + NOISE-WARPED irregular ocean boundary (never circular!)
+  // Pass 2: Full [0..1] normalization directly edge-to-edge (true diorama cube slice!)
   const heights = new Float32Array(resolution * resolution);
   const rawSpan = Math.max(0.0001, maxRaw - minRaw);
-  const maskNoise = new Simplex2D(dna.seed + 557);
   let landCells = 0;
   let maxHeight = 0;
 
-  for (let gz = 0; gz < resolution; gz++) {
-    const vz = gz / (resolution - 1);
-    const nz = vz - 0.5;
-    for (let gx = 0; gx < resolution; gx++) {
-      const vx = gx / (resolution - 1);
-      const nx = vx - 0.5;
-      const idx = gz * resolution + gx;
-
-      const norm = (rawNoise[idx] - minRaw) / rawSpan;
-      const shaped = Math.pow(Math.max(0, norm), redistribution);
-
-      // Rotate & noise-warp the edge distance so coastlines form wild bays, straits & peninsulas
-      const rx = nx * cosG - nz * sinG;
-      const rz = nx * sinG + nz * cosG;
-      const aniso = Math.hypot(rx * 1.15, rz * 0.85) * 2.0;
-      const edgeWarp = (maskNoise.fbm(vx * 3.0 + offsetX * 0.25, vz * 3.0 + offsetZ * 0.25, 3) - 0.5) * 0.62;
-      const edgeDist = Math.max(0, aniso + edgeWarp);
-      const edgeFade = edgeDist < 0.52 ? 1.0 : Math.max(0, 1 - Math.pow((edgeDist - 0.52) / 0.52, 1.55));
-      const h = Math.max(0, Math.min(1, shaped * edgeFade));
-      heights[idx] = h;
-      if (h > seaLevel) landCells++;
-      if (h > maxHeight) maxHeight = h;
-    }
+  for (let i = 0; i < heights.length; i++) {
+    const norm = (rawNoise[i] - minRaw) / rawSpan;
+    const h = Math.max(0, Math.min(1, Math.pow(Math.max(0, norm), redistribution)));
+    heights[i] = h;
+    if (h > seaLevel) landCells++;
+    if (h > maxHeight) maxHeight = h;
   }
 
   // Compute objective slope / ruggedness across land
@@ -149,7 +132,7 @@ export function generateTerrain(dna: AudioDNA, resolution = 112): TerrainField {
   }
   const ruggedness = Math.max(0, Math.min(1, (slopeSum / Math.max(1, slopeSamples)) * 9.5));
 
-  // Extract natural topological features (peaks, valleys, coastal coves)
+  // Extract natural topological features across the full cube
   const rawPeaks: TerrainPoint[] = [];
   const rawValleys: TerrainPoint[] = [];
   const rawCoasts: TerrainPoint[] = [];
@@ -160,7 +143,6 @@ export function generateTerrain(dna: AudioDNA, resolution = 112): TerrainField {
       const h = heights[gz * resolution + gx];
       const nx = gx / (resolution - 1) - 0.5;
       const nz = gz / (resolution - 1) - 0.5;
-      if (Math.hypot(nx, nz) > 0.44) continue;
 
       if (h >= seaLevel - 0.005 && h <= seaLevel + 0.055) {
         rawCoasts.push({ x: nx, z: nz, h });
@@ -213,9 +195,9 @@ export function generateTerrain(dna: AudioDNA, resolution = 112): TerrainField {
     let rx = peaks[0].x;
     let rz = peaks[0].z;
     const step = 1 / resolution;
-    for (let s = 0; s < 55; s++) {
+    for (let s = 0; s < 70; s++) {
       const ch = sampleH(rx, rz);
-      if (ch <= seaLevel) break;
+      if (ch <= seaLevel || Math.abs(rx) > 0.48 || Math.abs(rz) > 0.48) break;
       river.push({ x: rx, z: rz });
       let bestNx = rx;
       let bestNz = rz;
