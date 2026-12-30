@@ -13,7 +13,7 @@ interface CompareDrawerProps {
 const LEVEL_NAMES: Record<AnalysisLevel, string> = {
   1: 'DSP',
   2: 'Essentia MIR',
-  3: 'LRCLIB + LLM',
+  3: 'Gemini Blueprint',
 };
 
 export function CompareDrawer({

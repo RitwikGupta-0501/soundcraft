@@ -10,6 +10,17 @@ interface UseSongAnalysisOptions {
   decodeAudioFile: (file: File) => Promise<AudioBuffer>;
 }
 
+const GEMINI_KEY_STORAGE = 'soundcraft.geminiKey';
+const GEMINI_MODEL_STORAGE = 'soundcraft.geminiModel';
+
+function loadStored(key: string, fallback: string): string {
+  try {
+    return window.localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function useSongAnalysis({
   onWorldReady,
   onBufferReady,
@@ -21,15 +32,24 @@ export function useSongAnalysis({
   const [lyricsStatus, setLyricsStatus] = useState<LyricsLookupStatus>('idle');
   const [dnaByLevel, setDnaByLevel] = useState<Partial<Record<AnalysisLevel, AudioDNA>>>({});
   const [currentWorld, setCurrentWorld] = useState<WorldMap | null>(null);
-  const [l3Config, setL3Config] = useState<L3Config>({
+  const [l3Config, setL3ConfigState] = useState<L3Config>(() => ({
     artist: '',
     track: '',
     lyrics: '',
     syncedLyrics: [],
-    llmEndpoint: '',
-    llmApiKey: '',
-    llmModel: 'gpt-4o-mini',
-  });
+    geminiApiKey: loadStored(GEMINI_KEY_STORAGE, ''),
+    geminiModel: loadStored(GEMINI_MODEL_STORAGE, 'gemini-2.5-flash'),
+  }));
+
+  const setL3Config = useCallback((next: L3Config) => {
+    setL3ConfigState(next);
+    try {
+      window.localStorage.setItem(GEMINI_KEY_STORAGE, next.geminiApiKey);
+      window.localStorage.setItem(GEMINI_MODEL_STORAGE, next.geminiModel);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const applyWorld = useCallback(
     (dna: AudioDNA) => {

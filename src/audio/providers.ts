@@ -1,6 +1,7 @@
-import { AnalysisLevel, AudioDNA, L2Backend, L3Config } from '../types';
+import { AnalysisLevel, AudioDNA, L2Backend, L3Config, WorldBlueprint } from '../types';
 import { DSPResult, runDSPAnalysis } from './dspCore';
 import type { EssentiaFeatures } from './essentiaWorker';
+import { generateGeminiBlueprint } from './geminiBlueprint';
 
 let dspWorkerInstance: Worker | null = null;
 let dspWorkerSeq = 0;
@@ -138,7 +139,9 @@ interface SemanticLore {
   regionNames: string[];
   landmarkNames: string[];
   extractedThemes: string[];
-  usedLLM: boolean;
+  usedGemini: boolean;
+  blueprint?: WorldBlueprint;
+  geminiError?: string;
 }
 
 const THEME_LEXICON: Array<{
@@ -203,62 +206,8 @@ function extractLocalLore(title: string, lyrics: string, dsp: DSPResult): Semant
     regionNames: top.regions,
     landmarkNames: top.landmarks,
     extractedThemes: themes,
-    usedLLM: false,
+    usedGemini: false,
   };
-}
-
-async function fetchLLMLore(
-  title: string,
-  dsp: DSPResult,
-  config: L3Config
-): Promise<SemanticLore | null> {
-  if (!config.llmEndpoint.trim() || !config.lyrics.trim()) return null;
-  try {
-    const endpoint = config.llmEndpoint.replace(/\/$/, '') + '/chat/completions';
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-    if (config.llmApiKey.trim()) {
-      headers.Authorization = `Bearer ${config.llmApiKey.trim()}`;
-    }
-    const prompt = `Create evocative cartographic names for a song titled "${title}".
-Audio profile: ${dsp.bpm} BPM, key ${dsp.key}, valence ${dsp.valence.toFixed(2)}, arousal ${dsp.arousal.toFixed(2)}.
-Lyrics:\n${config.lyrics.slice(0, 1200)}
-
-Respond ONLY with compact JSON:
-{"worldTitle":"...","worldSubtitle":"...","regionNames":["...","...","..."],"landmarkNames":["...","...","...","...","...","..."],"extractedThemes":["...","..."]}`;
-
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: config.llmModel.trim() || 'gpt-4o-mini',
-        temperature: 0.8,
-        messages: [{ role: 'user', content: prompt }],
-      }),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const content: string = data?.choices?.[0]?.message?.content ?? '';
-    const match = content.match(/\{[\s\S]*\}/);
-    if (!match) return null;
-    const parsed = JSON.parse(match[0]);
-    if (!parsed.worldTitle || !Array.isArray(parsed.landmarkNames)) return null;
-    return {
-      worldTitle: String(parsed.worldTitle),
-      worldSubtitle: String(parsed.worldSubtitle || 'Named by LLM Worldsmith'),
-      regionNames: Array.isArray(parsed.regionNames)
-        ? parsed.regionNames.map(String).slice(0, 3)
-        : ['Coastal Reach', 'Central Highlands', 'Summit Ridge'],
-      landmarkNames: parsed.landmarkNames.map(String),
-      extractedThemes: Array.isArray(parsed.extractedThemes)
-        ? parsed.extractedThemes.map(String)
-        : ['Custom Lore'],
-      usedLLM: true,
-    };
-  } catch {
-    return null;
-  }
 }
 
 export async function analyzeAudio(
@@ -391,13 +340,43 @@ export async function analyzeAudio(
     };
   }
 
-  // Level 3: LRCLIB Lyrics Semantic Extraction + Optional LLM Endpoint
-  const llmLore = await fetchLLMLore(trackTitle, { ...dsp, bpm, key, mode }, l3Config);
-  const lore = llmLore ?? extractLocalLore(trackTitle, l3Config.lyrics, { ...dsp, bpm, key, mode });
+  // Level 3: Gemini WorldBlueprint (when API key set) with local fallback
+  let lore: SemanticLore;
+  if (l3Config.geminiApiKey.trim()) {
+    const g = await generateGeminiBlueprint({
+      apiKey: l3Config.geminiApiKey,
+      model: l3Config.geminiModel,
+      title: l3Config.track || trackTitle,
+      artist: l3Config.artist,
+      durationSec: buffer.duration,
+      bpm,
+      key,
+      energy: dsp.energy,
+      valence: refinedValence,
+      arousal: refinedArousal,
+      brightness: dsp.brightness,
+      grit: dsp.grit,
+      danceability,
+      lyrics: l3Config.lyrics,
+    });
+    if (g.result) {
+      lore = {
+        ...g.result,
+        usedGemini: true,
+      };
+    } else {
+      const local = extractLocalLore(trackTitle, l3Config.lyrics, { ...dsp, bpm, key, mode });
+      lore = { ...local, geminiError: g.error };
+    }
+  } else {
+    lore = extractLocalLore(trackTitle, l3Config.lyrics, { ...dsp, bpm, key, mode });
+  }
 
   return {
     level: 3,
-    engineName: lore.usedLLM ? 'L3 · Lyrics + Live LLM' : 'L3 · LRCLIB / Lyrics Lore',
+    engineName: lore.usedGemini
+      ? `L3 · Gemini (${l3Config.geminiModel || 'gemini-2.5-flash'})`
+      : 'L3 · LRCLIB / Lyrics Lore',
     l2Backend,
     trackTitle,
     duration: buffer.duration,
@@ -421,12 +400,15 @@ export async function analyzeAudio(
     regionNames: lore.regionNames,
     landmarkNames: lore.landmarkNames,
     syncedLyrics: l3Config.syncedLyrics.length > 0 ? l3Config.syncedLyrics : undefined,
+    blueprint: lore.blueprint,
     timeline: dsp.timeline,
     peaks: dsp.peaks,
     insights: [
-      lore.usedLLM
-        ? `Generated custom lore via LLM (${l3Config.llmModel || 'default'}).`
-        : `Extracted imagery from ${l3Config.lyrics.trim() ? 'lyrics' : 'track title'}${l3Config.syncedLyrics.length > 0 ? ` (${l3Config.syncedLyrics.length} synced lines)` : ''}.`,
+      lore.usedGemini
+        ? `Directed by Gemini (${l3Config.geminiModel || 'gemini-2.5-flash'}) — custom palette, centerpiece & terrain knobs.`
+        : lore.geminiError
+        ? `Gemini failed (${lore.geminiError}) — used local fallback.`
+        : `Add a Gemini API key for custom WorldBlueprint art direction.`,
       `Detected themes: ${lore.extractedThemes.join(', ')}`,
       `Combines L2 (${l2Backend === 'essentia-wasm' ? 'Essentia WASM' : 'MIR'}) acoustics with lyric lore.`,
     ],

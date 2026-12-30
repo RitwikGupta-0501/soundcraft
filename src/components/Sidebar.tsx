@@ -177,29 +177,28 @@ export function Sidebar({
           onChange={(e) => onL3ConfigChange({ ...l3Config, lyrics: e.target.value })}
         />
 
+        <div className="section-label" style={{ marginTop: 4 }}>
+          <span>Gemini World Director</span>
+          <span style={{ fontSize: 9.5, color: l3Config.geminiApiKey.trim() ? '#86efac' : '#9aa7b8' }}>
+            {l3Config.geminiApiKey.trim() ? 'Key Set' : 'Optional'}
+          </span>
+        </div>
         <input
           className="text-input"
-          placeholder="Optional OpenAI-compat URL (e.g. Ollama)"
-          value={l3Config.llmEndpoint}
-          onChange={(e) => onL3ConfigChange({ ...l3Config, llmEndpoint: e.target.value })}
+          type="password"
+          placeholder="Paste Google Gemini API key..."
+          value={l3Config.geminiApiKey}
+          onChange={(e) => onL3ConfigChange({ ...l3Config, geminiApiKey: e.target.value })}
         />
-        {l3Config.llmEndpoint.trim() && (
-          <>
-            <input
-              className="text-input"
-              type="password"
-              placeholder="API Key (blank for local Ollama)"
-              value={l3Config.llmApiKey}
-              onChange={(e) => onL3ConfigChange({ ...l3Config, llmApiKey: e.target.value })}
-            />
-            <input
-              className="text-input"
-              placeholder="Model (e.g. gpt-4o-mini / llama3.1)"
-              value={l3Config.llmModel}
-              onChange={(e) => onL3ConfigChange({ ...l3Config, llmModel: e.target.value })}
-            />
-          </>
-        )}
+        <select
+          className="text-input"
+          value={l3Config.geminiModel}
+          onChange={(e) => onL3ConfigChange({ ...l3Config, geminiModel: e.target.value })}
+        >
+          <option value="gemini-2.5-flash">gemini-2.5-flash (fast)</option>
+          <option value="gemini-2.5-pro">gemini-2.5-pro (richer)</option>
+          <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+        </select>
         <button
           type="button"
           className="icon-btn"
@@ -207,7 +206,7 @@ export function Sidebar({
           disabled={!hasAudio}
           onClick={onRefreshL3}
         >
-          <Sparkles size={13} /> Regenerate L3 Lore
+          <Sparkles size={13} /> {l3Config.geminiApiKey.trim() ? 'Generate with Gemini' : 'Regenerate L3 Lore'}
         </button>
       </div>
     </aside>

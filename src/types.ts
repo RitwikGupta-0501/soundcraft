@@ -74,6 +74,18 @@ export interface PeakEvent {
   label: string;
 }
 
+export interface WorldBlueprint {
+  hero?: HeroFormationKind;
+  weather?: WeatherType;
+  palette?: Partial<ColorPalette>;
+  terrain?: {
+    seaLevel?: number;
+    jaggedness?: number;
+    forestDensity?: number;
+    elevationScale?: number;
+  };
+}
+
 export interface AudioDNA {
   level: AnalysisLevel;
   engineName: string;
@@ -115,6 +127,8 @@ export interface AudioDNA {
   landmarkNames: string[];
   /** Optional timestamped lyrics from LRCLIB */
   syncedLyrics?: SyncedLyricLine[];
+  /** Optional Gemini-directed art direction & terrain blueprint (L3) */
+  blueprint?: WorldBlueprint;
   /** Per-window timeline samples for geography shaping */
   timeline: TimelineSample[];
   /** Major energy peaks / drops for landmark placement */
@@ -223,10 +237,10 @@ export interface L3Config {
   track: string;
   lyrics: string;
   syncedLyrics: SyncedLyricLine[];
-  /** Optional OpenAI-compatible endpoint (e.g., local Ollama http://localhost:11434/v1) */
-  llmEndpoint: string;
-  llmApiKey: string;
-  llmModel: string;
+  /** User-supplied Google Gemini API key */
+  geminiApiKey: string;
+  /** Gemini model ID (default: gemini-2.5-flash) */
+  geminiModel: string;
 }
 
 export type LyricsLookupStatus = 'idle' | 'searching' | 'found' | 'not-found' | 'error';

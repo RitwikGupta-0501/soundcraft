@@ -58,10 +58,19 @@ function classifyWhittakerBiome(
 }
 
 function chooseHeroKind(dna: AudioDNA): { kind: HeroFormationKind; name: string } {
+  const bpHero = dna.blueprint?.hero;
+  if (bpHero) {
+    const names: Record<HeroFormationKind, string> = {
+      volcano: 'Active Caldera',
+      crystal_spire: 'Crystal Spire',
+      sunken_arch: 'Sunken Arch',
+      alpine_sanctuary: 'Alpine Sanctuary',
+    };
+    return { kind: bpHero, name: names[bpHero] };
+  }
   const tags = dna.tags.join(' ').toLowerCase();
   const title = dna.worldTitle.toLowerCase();
 
-  // Lyric/theme hints can influence the centerpiece too
   if (tags.includes('volcanic') || title.includes('caldera') || title.includes('obsidian')) {
     return { kind: 'volcano', name: 'Active Caldera' };
   }
@@ -94,18 +103,26 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
 
   const heights = new Float32Array(resolution * resolution);
   const biomes = new Uint8Array(resolution * resolution);
-  const palette = selectPalette(dna);
-  const weather = selectWeather(dna);
+  const basePalette = selectPalette(dna);
+  const palette = dna.blueprint?.palette
+    ? { ...basePalette, ...dna.blueprint.palette, name: 'Gemini Custom' }
+    : basePalette;
+  const weather = dna.blueprint?.weather ?? selectWeather(dna);
 
-  // Pure noise parameters driven directly by song DNA
+  const bpTerrain = dna.blueprint?.terrain;
+  // Pure noise parameters driven directly by song DNA (+ optional Gemini blueprint overrides)
   const frequency = 1.6 + dna.arousal * 1.8 + Math.max(0, dna.bpm - 75) / 140;
   const octaves = Math.max(4, Math.min(7, Math.round(4 + dna.grit * 2.4 + dna.arousal * 0.8)));
   const persistence = 0.45 + dna.grit * 0.16;
-  const ridgeWeight = 0.22 + dna.energy * 0.34 + dna.grit * 0.28;
+  const ridgeWeight =
+    bpTerrain?.jaggedness !== undefined
+      ? bpTerrain.jaggedness * 0.85
+      : 0.22 + dna.energy * 0.34 + dna.grit * 0.28;
   const domainWarp = 0.26 + dna.danceability * 0.34 + dna.brightness * 0.16;
   const redistribution = 0.9 + (1 - dna.energy) * 0.65;
-  const seaLevel = 0.33 + (0.5 - dna.energy) * 0.14;
-  const elevationScale = 0.95 + dna.energy * 0.78 + dna.arousal * 0.38;
+  const seaLevel = bpTerrain?.seaLevel ?? 0.33 + (0.5 - dna.energy) * 0.14;
+  const elevationScale = bpTerrain?.elevationScale ?? 0.95 + dna.energy * 0.78 + dna.arousal * 0.38;
+  const forestBias = bpTerrain?.forestDensity !== undefined ? (bpTerrain.forestDensity - 0.5) * 0.5 : (dna.bass - 0.45) * 0.28;
 
   // Wide unique noise window per song
   const offsetX = (rand() - 0.5) * 180;
@@ -228,7 +245,7 @@ export function generateWorld(dna: AudioDNA, resolution = 112): WorldMap {
       const h = heights[idx];
       const moisture = Math.max(
         0,
-        Math.min(1, moistureNoise.fbm(vx * 3.1 + offsetX * 0.5, vz * 3.1 + offsetZ * 0.5, 4) + (dna.bass - 0.45) * 0.28)
+        Math.min(1, moistureNoise.fbm(vx * 3.1 + offsetX * 0.5, vz * 3.1 + offsetZ * 0.5, 4) + forestBias)
       );
       const biome = classifyWhittakerBiome(h, seaLevel, moisture, isVolcanicMood);
       biomes[idx] = biome;
