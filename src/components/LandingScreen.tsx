@@ -25,7 +25,7 @@ export function LandingScreen({
     if (!visible) return;
     if (introPhase === 'docked') return;
     const t1 = window.setTimeout(() => setIntroPhase('center'), 80);
-    const t2 = window.setTimeout(() => setIntroPhase('docked'), 1250);
+    const t2 = window.setTimeout(() => setIntroPhase('docked'), 3800);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
@@ -95,7 +95,7 @@ export function LandingScreen({
       <div className={`nc-prologue-rule ${introPhase === 'docked' ? 'visible' : ''}`} />
 
       {/* Settled Hero Prompt + Live Search + Upload */}
-      <main className={`nc-landing-main ${introPhase === 'docked' ? 'visible' : ''}`}>
+      <main className={`nc-landing-main ${visible && introPhase === 'docked' ? 'visible' : ''}`}>
         <div className="nc-landing-inner">
           <h1 className="nc-display-heading">
             If you were to create a world, which song would you sing?
@@ -137,7 +137,17 @@ export function LandingScreen({
                         }}
                       >
                         <div className="nc-suggestion-left">
-                          <Music size={15} color="var(--nc-primary)" style={{ flexShrink: 0 }} />
+                          {song.artworkUrl ? (
+                            <img
+                              src={song.artworkUrl}
+                              alt=""
+                              width={34}
+                              height={34}
+                              style={{ borderRadius: 6, objectFit: 'cover', flexShrink: 0 }}
+                            />
+                          ) : (
+                            <Music size={15} color="var(--nc-primary)" style={{ flexShrink: 0 }} />
+                          )}
                           <span className="nc-suggestion-text">
                             {song.title} — <span style={{ color: 'var(--nc-sand)' }}>{song.artist}</span>
                           </span>
