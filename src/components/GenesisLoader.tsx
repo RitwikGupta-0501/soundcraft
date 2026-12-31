@@ -1,4 +1,4 @@
-import { AudioLines } from 'lucide-react';
+import { SoundcraftLogo } from './SoundcraftLogo';
 
 export type PipelineStage = 'idle' | 'listening' | 'reading' | 'sculpting' | 'done';
 
@@ -43,7 +43,7 @@ export function GenesisLoader({
     >
       <header className="nc-brand-bar" style={{ opacity: draining ? 0 : 1, transition: 'opacity 320ms ease' }}>
         <div className="nc-brand">
-          <AudioLines size={16} color="var(--nc-primary)" />
+          <SoundcraftLogo size={20} />
           <span>Soundcraft</span>
         </div>
       </header>

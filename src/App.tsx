@@ -149,11 +149,30 @@ export function App() {
         ctx.fillText(artistText, cw / 2, topPad + photoH + 156, maxTextW);
       }
 
-      // Subtle archival stamp at bottom corner
+      // Subtle Eclipse Horizon logo + archival stamp at bottom-right corner
+      const stampX = cw - sidePad;
+      const stampY = ch - 28;
+      ctx.save();
+      ctx.fillStyle = '#c9963a';
+      ctx.beginPath();
+      ctx.arc(stampX - 134, stampY - 6, 7.5, Math.PI, 0, false);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(108, 92, 72, 0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(stampX - 143, stampY - 3.5);
+      ctx.lineTo(stampX - 125, stampY - 3.5);
+      ctx.moveTo(stampX - 140, stampY - 0.5);
+      ctx.lineTo(stampX - 128, stampY - 0.5);
+      ctx.stroke();
+      ctx.restore();
+
       ctx.textAlign = 'right';
-      ctx.fillStyle = 'rgba(108, 92, 72, 0.55)';
+      ctx.fillStyle = 'rgba(108, 92, 72, 0.62)';
       ctx.font = '400 16px "Red Hat Mono", monospace';
-      ctx.fillText('SOUNDCRAFT', cw - sidePad, ch - 28);
+      ctx.fillText('SOUNDCRAFT', stampX, stampY);
 
       const polaroidUrl = canvas.toDataURL('image/png');
       const slug = titleText.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'world';

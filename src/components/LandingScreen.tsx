@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, AudioLines, Music, Search, Upload, X } from 'lucide-react';
+import { ArrowRight, Music, Search, Upload, X } from 'lucide-react';
 import { SongSearchResult, searchSongsITunes } from '../audio/itunes';
+import { SoundcraftLogo } from './SoundcraftLogo';
 
 interface LandingScreenProps {
   visible: boolean;
@@ -73,7 +74,7 @@ export function LandingScreen({
       {/* Header Brand Bar */}
       <header className="nc-brand-bar">
         <div className="nc-brand">
-          <AudioLines size={16} color="var(--nc-primary)" />
+          <SoundcraftLogo size={20} />
           <span>Soundcraft</span>
         </div>
         <span className="nc-brand-sub">Interactive 3D Song Dioramas</span>
