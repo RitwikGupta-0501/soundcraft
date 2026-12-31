@@ -27,6 +27,13 @@ export function GenesisLoader({
 
   return (
     <div className={`nc-screen ${visible ? '' : 'nc-screen-exit'}`}>
+      <img
+        src="/exploration_a_backdrop.jpg"
+        alt=""
+        aria-hidden="true"
+        className="nc-backdrop-img"
+        style={{ opacity: 0.28 }}
+      />
       <div className="nc-backdrop" />
       <div className="nc-grain" />
 
