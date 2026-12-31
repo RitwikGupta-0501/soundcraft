@@ -32,10 +32,12 @@ export function App() {
 
   const handleSelectSong = useCallback(
     async (song: SongSearchResult) => {
+      analysis.beginLoading(song.title, song.artist);
       try {
         const buf = await fetchPreviewAudioBuffer(song.previewUrl, player.decodeArrayBuffer);
         await analysis.loadAudioBuffer(buf, song.title, song.artist, song.fullDurationSec);
       } catch {
+        analysis.resetToLanding();
         alert('Could not load preview audio for that song.');
       }
     },

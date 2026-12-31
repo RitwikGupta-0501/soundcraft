@@ -189,7 +189,16 @@ export function useSongAnalysis({
     }
   }, [currentWorld, onWorldReady, resolution]);
 
+  const beginLoading = useCallback((title: string, knownArtist = '') => {
+    setIsAnalyzing(true);
+    setPipelineStage('listening');
+    setTrackTitle(title);
+    setArtist(knownArtist);
+    setStatusMessage('Fetching preview audio and preparing analysis…');
+  }, []);
+
   const resetToLanding = useCallback(() => {
+    setIsAnalyzing(false);
     setPipelineStage('idle');
     setStatusMessage('');
   }, []);
@@ -209,6 +218,7 @@ export function useSongAnalysis({
     currentWorld,
     loadAudioBuffer,
     uploadFile,
+    beginLoading,
     resetToLanding,
   };
 }

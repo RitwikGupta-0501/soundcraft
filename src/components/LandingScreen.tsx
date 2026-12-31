@@ -25,7 +25,7 @@ export function LandingScreen({
     if (!visible) return;
     if (introPhase === 'docked') return;
     const t1 = window.setTimeout(() => setIntroPhase('center'), 80);
-    const t2 = window.setTimeout(() => setIntroPhase('docked'), 3800);
+    const t2 = window.setTimeout(() => setIntroPhase('docked'), 2000);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
