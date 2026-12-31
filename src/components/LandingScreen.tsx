@@ -87,7 +87,10 @@ export function LandingScreen({
       <div className={`nc-prologue-rule ${introPhase === 'docked' ? 'visible' : ''}`} />
 
       {/* Settled Hero Prompt + Live Search + Upload */}
-      <main className={`nc-landing-main ${visible && introPhase === 'docked' ? 'visible' : ''}`}>
+      <main
+        className={`nc-landing-main ${introPhase === 'docked' ? 'visible' : ''}`}
+        style={{ pointerEvents: visible && introPhase === 'docked' ? 'auto' : 'none' }}
+      >
         <div className="nc-landing-inner">
           <h1 className="nc-display-heading">
             If you were to create a world, which song would you sing?

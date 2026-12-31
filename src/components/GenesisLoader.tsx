@@ -38,10 +38,9 @@ export function GenesisLoader({
       style={{
         pointerEvents: visible && !draining ? 'auto' : 'none',
         opacity: visible ? fadeOut : 0,
-        transition: draining ? 'opacity 520ms cubic-bezier(0.22, 1, 0.36, 1)' : undefined,
       }}
     >
-      <header className="nc-brand-bar" style={{ opacity: draining ? 0 : 1, transition: 'opacity 320ms ease' }}>
+      <header className="nc-brand-bar" style={{ opacity: draining ? fadeOut : 1 }}>
         <div className="nc-brand">
           <SoundcraftLogo size={20} />
           <span>Soundcraft</span>
@@ -52,9 +51,8 @@ export function GenesisLoader({
       <main
         className={`nc-genesis-center ${visible && !draining ? 'nc-fade-lift' : ''}`}
         style={{
-          opacity: draining ? 0 : undefined,
-          transition: 'opacity 380ms ease, transform 480ms ease',
-          transform: draining ? 'translateY(-8px)' : undefined,
+          opacity: draining ? fadeOut : undefined,
+          transform: draining ? `translateY(${(-10 * drainProgress).toFixed(1)}px)` : undefined,
         }}
       >
         <h2 className="nc-genesis-title">{trackTitle || 'Untitled Track'}</h2>

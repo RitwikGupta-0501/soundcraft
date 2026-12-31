@@ -196,20 +196,31 @@ export function App() {
     if (f) void analysis.uploadFile(f);
   };
 
-  const showLanding = !analysis.isAnalyzing && !draining && (analysis.pipelineStage === 'idle' || !analysis.currentWorld);
-  const showGenesis = analysis.isAnalyzing || draining;
-  const showWorld = !analysis.isAnalyzing && !draining && analysis.pipelineStage === 'done' && Boolean(analysis.currentWorld);
+  // Track synchronously which world has completed its reveal so Frame 1 NEVER flashes before useEffect fires
+  const [revealedWorld, setRevealedWorld] = useState<BuiltWorld | null>(null);
+  const needsReveal =
+    !reducedMotion &&
+    analysis.pipelineStage === 'done' &&
+    Boolean(analysis.currentWorld) &&
+    revealedWorld !== analysis.currentWorld;
+  const isRevealing = draining || needsReveal;
+
+  const showLanding = !analysis.isAnalyzing && !isRevealing && (analysis.pipelineStage === 'idle' || !analysis.currentWorld);
+  const showGenesis = analysis.isAnalyzing || isRevealing;
+  const showWorld = !analysis.isAnalyzing && !isRevealing && analysis.pipelineStage === 'done' && Boolean(analysis.currentWorld);
   const showBackdrop = showLanding || showGenesis;
 
-  // Trigger smooth liquid-prism drain reveal whenever a newly generated world finishes
+  // Trigger smooth crossfade reveal whenever a newly generated world finishes
   const prevStageRef = useRef(analysis.pipelineStage);
   useEffect(() => {
     const prev = prevStageRef.current;
     prevStageRef.current = analysis.pipelineStage;
     if (prev !== 'done' && analysis.pipelineStage === 'done' && analysis.currentWorld) {
+      const targetWorld = analysis.currentWorld;
       if (reducedMotion) {
         setDraining(false);
         setDrainProgress(1);
+        setRevealedWorld(targetWorld);
         return;
       }
       setDraining(true);
@@ -223,6 +234,7 @@ export function App() {
         if (p < 1) {
           raf = requestAnimationFrame(step);
         } else {
+          setRevealedWorld(targetWorld);
           setDraining(false);
         }
       };
@@ -232,6 +244,7 @@ export function App() {
     if (analysis.pipelineStage === 'idle') {
       setDraining(false);
       setDrainProgress(0);
+      setRevealedWorld(null);
     }
   }, [analysis.pipelineStage, analysis.currentWorld, reducedMotion]);
 
@@ -251,7 +264,7 @@ export function App() {
       {/* Single persistent backdrop shared by Act I & Act II */}
       <div
         className={`nc-shared-backdrop ${showBackdrop ? '' : 'hidden'} ${showGenesis ? 'dimmed' : ''}`}
-        style={draining ? { opacity: Math.max(0, 1 - worldEase) } : undefined}
+        style={isRevealing ? { opacity: Math.max(0, 1 - worldEase) } : undefined}
       >
         <img src="/exploration_a_backdrop.jpg" alt="" aria-hidden="true" className="nc-backdrop-img" />
         <div className="nc-backdrop" />
@@ -269,7 +282,7 @@ export function App() {
       {/* Act II — Liquid Prism Cube Loader & Drain Reveal */}
       <GenesisLoader
         visible={showGenesis}
-        draining={draining}
+        draining={isRevealing}
         drainProgress={drainProgress}
         trackTitle={analysis.trackTitle}
         artist={analysis.artist}
