@@ -677,6 +677,7 @@ html, body, #root {
   width: 310px;
   padding: 20px;
   border-radius: 16px;
+  pointer-events: auto;
   background: rgba(36, 31, 23, 0.96);
   border: 1px solid var(--nc-outline-variant);
   backdrop-filter: blur(22px);
