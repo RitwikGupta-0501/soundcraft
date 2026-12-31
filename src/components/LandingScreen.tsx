@@ -183,11 +183,11 @@ export function LandingScreen({
             target="_blank"
             rel="noreferrer"
             className="nc-link-btn"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'none' }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'underline', textUnderlineOffset: 4 }}
           >
             <span>Made with</span>
             <Heart size={11} fill="var(--nc-primary)" color="var(--nc-primary)" aria-hidden="true" />
-            <span>By <span style={{ textDecoration: 'underline', textUnderlineOffset: 4 }}>Ritwik Gupta</span></span>
+            <span>By Ritwik Gupta</span>
           </a>
           <span style={{ opacity: 0.35 }} aria-hidden="true">·</span>
           <button type="button" className="nc-link-btn" onClick={onOpenNotes}>
@@ -232,11 +232,11 @@ export function NotesModal({ open, onClose }: NotesModalProps) {
             target="_blank"
             rel="noreferrer"
             className="nc-link-btn"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'none' }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'underline', textUnderlineOffset: 4 }}
           >
             <span>Made with</span>
             <Heart size={11} fill="var(--nc-primary)" color="var(--nc-primary)" aria-hidden="true" />
-            <span>By <span style={{ textDecoration: 'underline', textUnderlineOffset: 4 }}>Ritwik Gupta</span></span>
+            <span>By Ritwik Gupta</span>
           </a>
         </div>
       </div>
