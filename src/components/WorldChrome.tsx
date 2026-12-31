@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import {
-  Box,
   Camera,
   Pause,
   Play,
@@ -125,11 +124,17 @@ export function WorldChrome({
           <button
             type="button"
             className="nc-dock-btn"
-            data-tooltip={viewMode === '2.5d' ? '2D Top-Down' : '3D Diorama'}
+            data-tooltip={viewMode === '2.5d' ? 'Switch to 2D' : 'Switch to 3D'}
             aria-label="Toggle 2D or 3D view"
+            style={{
+              fontFamily: 'var(--font-mono)',
+              fontSize: 12,
+              fontWeight: 500,
+              letterSpacing: '0.03em',
+            }}
             onClick={onToggleViewMode}
           >
-            <Box size={17} />
+            {viewMode === '2d' ? '2D' : '3D'}
           </button>
           <button type="button" className="nc-dock-btn" data-tooltip="Save Polaroid" aria-label="Save Polaroid" onClick={onExportPoster}>
             <Camera size={17} />

@@ -62,11 +62,10 @@ export function GenesisLoader({
         <div className="nc-genesis-rule" />
       </main>
 
-      {/* Anchored bottom pill (no jumping!) — hides smoothly as Act III player bar fades in */}
+      {/* Anchored bottom pill (no jumping, no pulsing dot) — shows clean generation text */}
       {visible && !draining && (
         <div className="nc-player-wrap">
           <div className="nc-player-bar loading nc-loading-pill">
-            <span className="nc-loading-orb" aria-hidden="true" />
             <span className="nc-loading-text">{label}</span>
           </div>
         </div>
