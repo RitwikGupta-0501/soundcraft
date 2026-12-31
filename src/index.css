@@ -861,25 +861,31 @@ html, body, #root {
     height: 36px;
   }
   .nc-world-header {
-    left: 16px;
-    right: 16px;
-    top: 16px;
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: calc(max(20px, env(safe-area-inset-bottom, 20px)) + 64px);
+    justify-content: center;
   }
   .nc-icon-dock {
-    gap: 2px;
-    padding: 4px;
+    gap: 4px;
+    padding: 5px;
   }
   .nc-dock-btn {
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
   }
   .nc-persistent-title.docked {
     left: 16px;
-    top: 68px;
-    max-width: calc(100vw - 32px);
+    right: 16px;
+    top: max(18px, env(safe-area-inset-top, 18px));
+    max-width: none;
+    align-items: center;
+    text-align: center;
   }
   .nc-persistent-title.docked h1 {
     font-size: 22px;
+    white-space: normal;
   }
   .nc-player-bar {
     gap: 12px;
@@ -895,7 +901,8 @@ html, body, #root {
   .nc-settings-popover {
     right: 16px;
     left: 16px;
-    top: 66px;
+    top: auto;
+    bottom: calc(max(20px, env(safe-area-inset-bottom, 20px)) + 122px);
     width: auto;
   }
   .nc-footer {
