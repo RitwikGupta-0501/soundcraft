@@ -1,0 +1,13 @@
+name = "soundcraft-gemini-proxy"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+# Comma-separated list of allowed frontend origins (update with your production URL before deploy)
+ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
+
+# Store secrets via Wrangler CLI (never commit keys to this file!):
+#   npx wrangler secret put GEMINI_API_KEYS
+# Value format: comma-separated keys, e.g. "key1,key2,key3"
+# (Or a single key via: npx wrangler secret put GEMINI_API_KEY)

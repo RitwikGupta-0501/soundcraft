@@ -195,7 +195,8 @@ function validateOutput(
 }
 
 export async function runGeminiSemanticStage(input: {
-  apiKey: string;
+  apiKey?: string;
+  proxyUrl?: string;
   model: string;
   title: string;
   artist: string;
@@ -205,13 +206,18 @@ export async function runGeminiSemanticStage(input: {
   regions: SpecRegion[];
   timeline: SpecTimelineSegment[];
 }): Promise<{ output?: LLMSpecOutput; error?: string }> {
-  const apiKey = input.apiKey.trim();
-  if (!apiKey) return { error: 'No Gemini API key provided.' };
+  const apiKey = (input.apiKey ?? '').trim();
+  const proxyUrl = (input.proxyUrl ?? '').trim();
+  if (!apiKey && !proxyUrl) return { error: 'No Gemini API key or proxy URL configured.' };
 
   const model = input.model.trim() || 'gemini-3.5-flash-lite';
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  // Prefer user's own BYOK key directly; otherwise route safely through Cloudflare Worker proxy
+  const useProxy = !apiKey && Boolean(proxyUrl);
+  const endpoint = useProxy
+    ? proxyUrl
+    : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        model
+      )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const { text: numberedLyrics, maxLine } = formatLineNumberedLyrics(input.lyrics, input.syncedLyrics);
   const expectedTypes = input.regions.map((r) => r.type);
@@ -269,6 +275,7 @@ Every section type (${expectedTypes.join(', ')}) must appear in "regions" exactl
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          ...(useProxy ? { model } : {}),
           systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
           contents: [{ parts: [{ text: extraNote ? `${basePrompt}\n\nFIX PREVIOUS ERROR: ${extraNote}` : basePrompt }] }],
           generationConfig: {

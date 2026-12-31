@@ -140,6 +140,7 @@ export function useSongAnalysis({
           lyrics: lText,
           syncedLyrics: lSynced,
           geminiApiKey: geminiConfig.apiKey,
+          geminiProxyUrl: import.meta.env.VITE_GEMINI_PROXY_URL ?? '',
           geminiModel: geminiConfig.model,
         });
 
