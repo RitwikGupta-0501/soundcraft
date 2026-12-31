@@ -8,6 +8,7 @@ import { buildWorldFromSpec, BuiltWorld } from '../world/buildWorld';
 
 const GEMINI_KEY_STORAGE = 'soundcraft.geminiKey';
 const GEMINI_MODEL_STORAGE = 'soundcraft.geminiModel';
+const LLM_PROVIDER_STORAGE = 'soundcraft.llmProvider';
 
 function loadStored(key: string, fallback: string): string {
   try {
@@ -75,6 +76,7 @@ export function useSongAnalysis({
   const [currentWorld, setCurrentWorld] = useState<BuiltWorld | null>(null);
 
   const [geminiConfig, setGeminiConfigState] = useState<GeminiConfig>(() => ({
+    provider: (loadStored(LLM_PROVIDER_STORAGE, 'gemini') as 'gemini' | 'openai' | 'openrouter') || 'gemini',
     apiKey: loadStored(GEMINI_KEY_STORAGE, import.meta.env.VITE_GEMINI_API_KEY ?? ''),
     model: loadStored(GEMINI_MODEL_STORAGE, 'gemini-3.5-flash-lite'),
   }));
@@ -82,6 +84,7 @@ export function useSongAnalysis({
   const setGeminiConfig = useCallback((next: GeminiConfig) => {
     setGeminiConfigState(next);
     try {
+      window.localStorage.setItem(LLM_PROVIDER_STORAGE, next.provider ?? 'gemini');
       window.localStorage.setItem(GEMINI_KEY_STORAGE, next.apiKey);
       window.localStorage.setItem(GEMINI_MODEL_STORAGE, next.model);
     } catch {
@@ -139,6 +142,7 @@ export function useSongAnalysis({
           fullDurationSec,
           lyrics: lText,
           syncedLyrics: lSynced,
+          geminiProvider: geminiConfig.provider ?? 'gemini',
           geminiApiKey: geminiConfig.apiKey,
           geminiProxyUrl: import.meta.env.VITE_GEMINI_PROXY_URL ?? '',
           geminiModel: geminiConfig.model,

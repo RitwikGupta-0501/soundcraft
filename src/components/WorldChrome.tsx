@@ -161,12 +161,41 @@ export function WorldChrome({
           </div>
 
           <div className="nc-field">
-            <label htmlFor="nc-gemini-key">Optional Gemini API Key</label>
+            <label htmlFor="nc-llm-provider">AI Provider (BYOK)</label>
+            <select
+              id="nc-llm-provider"
+              className="nc-input"
+              value={geminiConfig.provider ?? 'gemini'}
+              onChange={(e) => {
+                const provider = e.target.value as 'gemini' | 'openai' | 'openrouter';
+                const defaultModel =
+                  provider === 'openai'
+                    ? 'gpt-4o-mini'
+                    : provider === 'openrouter'
+                    ? 'anthropic/claude-3.5-sonnet'
+                    : 'gemini-3.5-flash-lite';
+                onGeminiConfigChange({ ...geminiConfig, provider, model: defaultModel });
+              }}
+            >
+              <option value="gemini">Google Gemini</option>
+              <option value="openai">OpenAI</option>
+              <option value="openrouter">OpenRouter (Claude, Llama, DeepSeek…)</option>
+            </select>
+          </div>
+
+          <div className="nc-field">
+            <label htmlFor="nc-gemini-key">Optional API Key</label>
             <input
               id="nc-gemini-key"
               type="password"
               className="nc-input"
-              placeholder="AIzaSy…"
+              placeholder={
+                geminiConfig.provider === 'openai'
+                  ? 'sk-…'
+                  : geminiConfig.provider === 'openrouter'
+                  ? 'sk-or-…'
+                  : 'AIzaSy…'
+              }
               value={geminiConfig.apiKey}
               onChange={(e) => onGeminiConfigChange({ ...geminiConfig, apiKey: e.target.value })}
             />
@@ -176,6 +205,17 @@ export function WorldChrome({
                 Last error: {llmError}
               </span>
             )}
+          </div>
+
+          <div className="nc-field">
+            <label htmlFor="nc-llm-model">Model</label>
+            <input
+              id="nc-llm-model"
+              type="text"
+              className="nc-input"
+              value={geminiConfig.model}
+              onChange={(e) => onGeminiConfigChange({ ...geminiConfig, model: e.target.value })}
+            />
           </div>
 
           <div className="nc-toggle-row">

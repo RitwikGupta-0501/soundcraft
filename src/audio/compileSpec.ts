@@ -113,6 +113,7 @@ export interface CompileSpecInput {
   fullDurationSec?: number;
   lyrics: string;
   syncedLyrics: SyncedLyricLine[];
+  geminiProvider?: 'gemini' | 'openai' | 'openrouter';
   geminiApiKey?: string;
   geminiProxyUrl?: string;
   geminiModel?: string;
@@ -274,8 +275,9 @@ export async function compileWorldSpec(input: CompileSpecInput): Promise<WorldSp
   let regions = baseRegions;
   let landmarks: SpecLandmark[] = [];
 
-  if (input.geminiApiKey?.trim() || input.geminiProxyUrl?.trim()) {
+  if (input.geminiApiKey?.trim() || (input.geminiProvider !== 'openai' && input.geminiProvider !== 'openrouter' && input.geminiProxyUrl?.trim())) {
     const g = await runGeminiSemanticStage({
+      provider: input.geminiProvider ?? 'gemini',
       apiKey: input.geminiApiKey,
       proxyUrl: input.geminiProxyUrl,
       model: input.geminiModel ?? 'gemini-3.5-flash-lite',

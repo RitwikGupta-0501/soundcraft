@@ -259,7 +259,10 @@ export interface LiveAudioFrame {
   playing: boolean;
 }
 
+export type LLMProvider = 'gemini' | 'openai' | 'openrouter';
+
 export interface GeminiConfig {
+  provider?: LLMProvider;
   apiKey: string;
   model: string;
 }

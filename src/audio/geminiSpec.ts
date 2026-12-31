@@ -194,7 +194,10 @@ function validateOutput(
   };
 }
 
+export type LLMProvider = 'gemini' | 'openai' | 'openrouter';
+
 export async function runGeminiSemanticStage(input: {
+  provider?: LLMProvider;
   apiKey?: string;
   proxyUrl?: string;
   model: string;
@@ -206,18 +209,33 @@ export async function runGeminiSemanticStage(input: {
   regions: SpecRegion[];
   timeline: SpecTimelineSegment[];
 }): Promise<{ output?: LLMSpecOutput; error?: string }> {
+  const provider: LLMProvider = input.provider ?? 'gemini';
   const apiKey = (input.apiKey ?? '').trim();
   const proxyUrl = (input.proxyUrl ?? '').trim();
-  if (!apiKey && !proxyUrl) return { error: 'No Gemini API key or proxy URL configured.' };
+  if (!apiKey && !(provider === 'gemini' && proxyUrl)) {
+    return { error: `No ${provider} API key provided.` };
+  }
 
-  const model = input.model.trim() || 'gemini-3.5-flash-lite';
-  // Prefer user's own BYOK key directly; otherwise route safely through Cloudflare Worker proxy
-  const useProxy = !apiKey && Boolean(proxyUrl);
-  const endpoint = useProxy
-    ? proxyUrl
-    : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        model
-      )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const model =
+    input.model.trim() ||
+    (provider === 'openai'
+      ? 'gpt-4o-mini'
+      : provider === 'openrouter'
+      ? 'anthropic/claude-3.5-sonnet'
+      : 'gemini-3.5-flash-lite');
+
+  // Prefer user's own BYOK key directly; fall back to Cloudflare Worker proxy for Gemini
+  const useProxy = provider === 'gemini' && !apiKey && Boolean(proxyUrl);
+  const endpoint =
+    provider === 'openai'
+      ? 'https://api.openai.com/v1/chat/completions'
+      : provider === 'openrouter'
+      ? 'https://openrouter.ai/api/v1/chat/completions'
+      : useProxy
+      ? proxyUrl
+      : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          model
+        )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const { text: numberedLyrics, maxLine } = formatLineNumberedLyrics(input.lyrics, input.syncedLyrics);
   const expectedTypes = input.regions.map((r) => r.type);
@@ -270,31 +288,48 @@ Return ONLY a JSON object with exact schema:
 Every section type (${expectedTypes.join(', ')}) must appear in "regions" exactly once.`;
 
   const callOnce = async (extraNote = ''): Promise<{ raw?: Record<string, unknown>; error?: string }> => {
+    const userText = extraNote ? `${basePrompt}\n\nFIX PREVIOUS ERROR: ${extraNote}` : basePrompt;
     try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...(useProxy ? { model } : {}),
-          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-          contents: [{ parts: [{ text: extraNote ? `${basePrompt}\n\nFIX PREVIOUS ERROR: ${extraNote}` : basePrompt }] }],
-          generationConfig: {
-            responseMimeType: 'application/json',
+      const isOpenAICompat = provider === 'openai' || provider === 'openrouter';
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (isOpenAICompat) {
+        headers.Authorization = `Bearer ${apiKey}`;
+      }
+
+      const body = isOpenAICompat
+        ? JSON.stringify({
+            model,
+            messages: [
+              { role: 'system', content: SYSTEM_PROMPT },
+              { role: 'user', content: userText },
+            ],
+            response_format: { type: 'json_object' },
             temperature: 0.35,
-          },
-        }),
-      });
+          })
+        : JSON.stringify({
+            ...(useProxy ? { model } : {}),
+            systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+            contents: [{ parts: [{ text: userText }] }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.35,
+            },
+          });
+
+      const res = await fetch(endpoint, { method: 'POST', headers, body });
       if (!res.ok) {
-        const body = await res.text().catch(() => '');
-        return { error: `Gemini HTTP ${res.status}: ${body.slice(0, 120) || res.statusText}` };
+        const errText = await res.text().catch(() => '');
+        return { error: `${provider} HTTP ${res.status}: ${errText.slice(0, 120) || res.statusText}` };
       }
       const data = await res.json();
-      const rawText: string = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+      const rawText: string = isOpenAICompat
+        ? data?.choices?.[0]?.message?.content ?? ''
+        : data?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
       const m = rawText.match(/\{[\s\S]*\}/);
       if (!m) return { error: 'Response did not contain JSON' };
       return { raw: JSON.parse(m[0]) as Record<string, unknown> };
     } catch (err) {
-      return { error: err instanceof Error ? err.message : 'Gemini request failed' };
+      return { error: err instanceof Error ? err.message : `${provider} request failed` };
     }
   };
 
