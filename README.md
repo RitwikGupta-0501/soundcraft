@@ -1,28 +1,73 @@
 # Soundcraft
 
-Turn any audio file into a living, explorable **2D atlas** or **2.5D Three.js island**—with **3 analysis levels** you can compare side by side.
+> *“In the oldest creation myths, the world was not built with hands—it was sung into existence.”*
 
-## Run Locally
+**Soundcraft** turns any song into an interactive, cutaway 3D diorama world — directly in the browser.
+
+**Live demo:** https://soundcraft-6cq.pages.dev  
+**Built by:** [Ritwik Gupta](https://ritwikgupta.pages.dev)
+
+---
+
+## Features
+
+- **3-Act Nocturnal Cinema Experience**
+  - **Act I:** Cinematic creation-myth prologue, live song search with album art (`iTunes Search API`), and local full-audio upload (`MP3`, `WAV`, `OGG`, `M4A`, `AAC`, `FLAC`, `WebM`).
+  - **Act II:** Seamless sequenced transition and minimal editorial loading state while analyzing audio, fetching lyrics, and directing the world.
+  - **Act III:** Full-bleed interactive Three.js diorama with orbit/zoom/pan controls, `2D` / `3D` view toggle, minimal player bar, and **Polaroid PNG export** from your current camera angle.
+- **Audio DSP + Perceptual Constellation Seed**
+  - Web Worker audio analysis (`bpm`, beats, key/mode, loudness curve, spectral brightness/flatness/percussiveness, valence/arousal).
+  - Compact Shazam-style spectrogram peak-pair fingerprint seed for encoding/volume-resilient world geometry.
+- **Hybrid Minecraft Multi-Noise + `WorldSpec` Terrain**
+  - Domain-warped `continentalness`, `erosion`, and `peaks & valleys` splines shaped by musical energy, ruggedness, and biome.
+  - OKLCH song-reactive palettes across terrain, water, decor, cutaway geological strata walls, and subtle mood lighting.
+- **Grounded Multi-Provider AI Direction (Optional BYOK or Worker Proxy)**
+  - Supports **Google Gemini** (via Cloudflare Worker proxy or BYOK), **OpenAI**, and **OpenRouter** (Claude, Llama, DeepSeek, Mistral, etc.).
+  - Zero owner API keys bundled into the frontend.
+
+---
+
+## Local Development
+
 ```bash
 npm install
 npm run dev
 ```
 
-## Build
+Copy `.env.example` to `.env.local` if you want to point to your own Worker proxy:
+
+```env
+VITE_GEMINI_PROXY_URL=https://songscape-backend.<your-subdomain>.workers.dev/api/direct
+```
+
+For production builds:
+
 ```bash
 npm run build
 ```
 
-## Supported Audio Formats
-Decoded natively in the browser via `AudioContext.decodeAudioData()`:
-- Typically supported: **MP3, WAV, OGG, M4A / AAC, FLAC, WebM**
-- Unsupported: DRM-protected streams (Spotify/Apple Music), WMA, MIDI
+---
 
-## Architecture
-- **`src/audio/dspCore.ts` + `src/audio/analyzerWorker.ts`** — Pure TypeScript radix-2 FFT, frequency bands, spectral centroid/rolloff, grit/flatness, onset autocorrelation BPM, Krumhansl-Schmuckler key/mode detection, and deterministic seeding running inside a Web Worker.
-- **`src/audio/providers.ts`** — Unified `analyzeAudio()` pipeline:
-  - **Level 1 (`DSP`):** Raw FFT acoustics & peak detection.
-  - **Level 2 (`MIR`):** Extended MIR heuristics (harmonic/noise ratio, spectral rolloff, dynamic range, refined valence×arousal and groove index).
-  - **Level 3 (`Lore`):** Combines Level 2 with local lyric theme extraction or an optional OpenAI-compatible LLM endpoint (e.g., local Ollama) to name worlds and landmarks.
-- **`src/world/`** — Seeded domain-warped fBm noise, mood palettes, weather selection, timeline-shaped island heightmap, river tracing, landmark placement, and biome prop scattering.
-- **`src/render/SoundcraftEngine.ts` + `src/render/shaders/water.ts`** — Performance-focused Three.js renderer (single terrain mesh with vertex colors & contours, `InstancedMesh` props, GPU water shader, 2D/2.5D orthographic camera, baked shadows, DPR capped at 2, and PNG export).
+## Cloudflare Worker Proxy (`worker/`)
+
+Keeps Gemini API keys strictly server-side with CORS allowlisting (`https://*.pages.dev`), payload size capping, per-IP rate limiting, and failover routing across backup keys:
+
+```bash
+cd worker
+npx wrangler login
+npx wrangler secret put GEMINI_API_KEYS   # comma-separated keys
+npx wrangler deploy --name songscape-backend
+```
+
+---
+
+## Privacy & Attribution
+
+- **Song search & 30s previews:** Apple iTunes Search API.
+- **Lyrics:** [LRCLIB](https://lrclib.net).
+- **Local audio files:** Decoded strictly in your browser via Web Audio API and never uploaded to any server.
+- **BYOK keys:** Stored locally in `localStorage` and sent directly from your browser to the chosen provider.
+
+## License
+
+[MIT](./LICENSE) © Ritwik Gupta
