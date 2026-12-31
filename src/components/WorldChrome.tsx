@@ -43,7 +43,6 @@ export function WorldChrome({
   isPlaying,
   currentTime,
   duration,
-  activeSection,
   geminiConfig,
   onNewSong,
   onToggleViewMode,
@@ -61,9 +60,6 @@ export function WorldChrome({
 
   const safeDur = Math.max(1, duration || world.spec.duration || 1);
   const pct = Math.max(0, Math.min(100, (currentTime / safeDur) * 100));
-
-  const timeline = world.spec.timeline.slice(0, 5);
-  const regionNameByType = new Map(world.regions.map((r) => [r.type, r.name]));
 
   const handleTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -265,38 +261,7 @@ export function WorldChrome({
           <div className="nc-timeline-col">
             <div className="nc-timeline-track" onClick={handleTrackClick}>
               <div className="nc-timeline-fill" style={{ width: `${pct}%` }} />
-              {timeline.map((seg, idx) => {
-                const pos = Math.max(0, Math.min(100, (seg.start / safeDur) * 100));
-                const isAct = activeSection === seg.type;
-                return (
-                  <span
-                    key={`${seg.type}-${idx}`}
-                    className={`nc-section-dot ${isAct ? 'active' : ''}`}
-                    style={{ left: `${pos}%` }}
-                    data-tooltip={regionNameByType.get(seg.type) ?? `Section ${seg.type}`}
-                    data-tooltip-pos="top"
-                  />
-                );
-              })}
             </div>
-
-            {timeline.length > 0 && (
-              <div className="nc-section-labels">
-                {timeline.map((seg, idx) => {
-                  const isAct = activeSection === seg.type;
-                  return (
-                    <button
-                      key={`lbl-${seg.type}-${idx}`}
-                      type="button"
-                      className={`nc-section-label-btn ${isAct ? 'active' : ''}`}
-                      onClick={() => onSeek(seg.start)}
-                    >
-                      {regionNameByType.get(seg.type) ?? `Section ${seg.type}`}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
 
           <span className="nc-timestamp">
