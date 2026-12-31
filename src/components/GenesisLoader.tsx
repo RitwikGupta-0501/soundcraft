@@ -47,12 +47,11 @@ export function GenesisLoader({
         </div>
       </header>
 
-      {/* Quiet, timeless editorial centerpiece — simply fades out when ready */}
+      {/* Quiet, timeless editorial centerpiece — stays centered and fades smoothly out */}
       <main
         className={`nc-genesis-center ${visible && !draining ? 'nc-fade-lift' : ''}`}
         style={{
           opacity: draining ? fadeOut : undefined,
-          transform: draining ? `translateY(${(-10 * drainProgress).toFixed(1)}px)` : undefined,
         }}
       >
         <h2 className="nc-genesis-title">{trackTitle || 'Untitled Track'}</h2>

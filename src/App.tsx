@@ -290,31 +290,33 @@ export function App() {
         statusMessage={analysis.statusMessage}
       />
 
-      {/* Act III — Full-Bleed World + Sleek Floating Player */}
+      {/* Act III — Full-Bleed World + Sleek Floating Player (smooth fade-in, zero pop!) */}
       {showWorld && analysis.currentWorld && (
-        <WorldChrome
-          world={analysis.currentWorld}
-          viewMode={viewMode}
-          resolution={analysis.resolution}
-          reducedMotion={reducedMotion}
-          isPlaying={player.isPlaying}
-          currentTime={player.currentTime}
-          duration={player.duration}
-          activeSection={activeSection}
-          geminiConfig={analysis.geminiConfig}
-          onNewSong={() => {
-            player.stop(0);
-            analysis.resetToLanding();
-          }}
-          onToggleViewMode={handleToggleViewMode}
-          onExportPoster={handleExportPoster}
-          onToggleResolution={analysis.toggleResolution}
-          onToggleReducedMotion={handleToggleReducedMotion}
-          onGeminiConfigChange={analysis.setGeminiConfig}
-          onOpenNotes={() => setNotesOpen(true)}
-          onTogglePlay={player.togglePlay}
-          onSeek={player.seek}
-        />
+        <div className="nc-world-fade-in">
+          <WorldChrome
+            world={analysis.currentWorld}
+            viewMode={viewMode}
+            resolution={analysis.resolution}
+            reducedMotion={reducedMotion}
+            isPlaying={player.isPlaying}
+            currentTime={player.currentTime}
+            duration={player.duration}
+            activeSection={activeSection}
+            geminiConfig={analysis.geminiConfig}
+            onNewSong={() => {
+              player.stop(0);
+              analysis.resetToLanding();
+            }}
+            onToggleViewMode={handleToggleViewMode}
+            onExportPoster={handleExportPoster}
+            onToggleResolution={analysis.toggleResolution}
+            onToggleReducedMotion={handleToggleReducedMotion}
+            onGeminiConfigChange={analysis.setGeminiConfig}
+            onOpenNotes={() => setNotesOpen(true)}
+            onTogglePlay={player.togglePlay}
+            onSeek={player.seek}
+          />
+        </div>
       )}
 
       {/* Notes & Attribution Modal */}

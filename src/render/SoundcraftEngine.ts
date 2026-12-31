@@ -854,10 +854,9 @@ export class SoundcraftEngine {
         const ease = 1 - Math.pow(1 - local, 3);
         chunk.mat.opacity = ease;
         chunk.mesh.position.y = -1.8 * (1 - ease);
-        if (local >= 1 && chunk.mat.transparent) {
-          chunk.mat.transparent = false;
+        // Set depthWrite cleanly without triggering a mid-animation shader recompile
+        if (local >= 1 && !chunk.mat.depthWrite) {
           chunk.mat.depthWrite = true;
-          chunk.mat.needsUpdate = true;
         }
       }
 
@@ -870,10 +869,8 @@ export class SoundcraftEngine {
         const lp = Math.max(0, Math.min(1, (rp - rm.startAt) / Math.max(0.01, rm.endAt - rm.startAt)));
         const ease = 1 - Math.pow(1 - lp, 3);
         rm.mat.opacity = rm.baseOpacity * ease;
-        if (lp >= 1 && rm.mat.transparent !== rm.baseTransparent) {
-          rm.mat.transparent = rm.baseTransparent;
-          rm.mat.depthWrite = !rm.baseTransparent;
-          rm.mat.needsUpdate = true;
+        if (lp >= 1 && !rm.baseTransparent && !rm.mat.depthWrite) {
+          rm.mat.depthWrite = true;
         }
       }
 

@@ -893,6 +893,10 @@ html, body, #root {
   animation: ncPureFadeIn 800ms cubic-bezier(0.22, 1, 0.36, 1) 650ms both;
 }
 
+.nc-world-fade-in {
+  animation: ncPureFadeIn 780ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Shared Search -> Loading Pill downward glide (unhurried, smooth anchor to bottom: 28px) */
 @keyframes ncSearchToPill {
   from {
