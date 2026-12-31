@@ -54,8 +54,6 @@ export function WorldChrome({
   onSeek,
 }: WorldChromeProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [errorDismissed, setErrorDismissed] = useState(false);
-  const llmError = world.spec.global.llmError;
 
   const safeDur = Math.max(1, duration || world.spec.duration || 1);
   const pct = Math.max(0, Math.min(100, (currentTime / safeDur) * 100));
@@ -70,45 +68,6 @@ export function WorldChrome({
     <>
       <div className="nc-scrim-top" />
       <div className="nc-scrim-bottom" />
-
-      {/* Subtle Gemini fallback toast when an error occurs */}
-      {llmError && !errorDismissed && (
-        <div
-          role="alert"
-          style={{
-            position: 'fixed',
-            top: 28,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 24,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            maxWidth: 'min(520px, 86vw)',
-            padding: '8px 14px',
-            borderRadius: 999,
-            background: 'rgba(36, 31, 23, 0.92)',
-            border: '1px solid rgba(255, 180, 171, 0.42)',
-            color: '#ece1d4',
-            fontSize: 12,
-            backdropFilter: 'blur(16px)',
-            boxShadow: '0 14px 40px rgba(0, 0, 0, 0.5)',
-          }}
-        >
-          <span style={{ color: '#ffb4ab', fontWeight: 500, flexShrink: 0 }}>Gemini fallback</span>
-          <span style={{ color: '#d4c4b0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {llmError}
-          </span>
-          <button
-            type="button"
-            aria-label="Dismiss error"
-            onClick={() => setErrorDismissed(true)}
-            style={{ background: 'none', border: 0, color: '#d4c4b0', cursor: 'pointer', padding: 2, display: 'flex' }}
-          >
-            <X size={13} />
-          </button>
-        </div>
-      )}
 
       {/* Top Floating Overlay: Minimal Song Title + Artist & Quiet Icon Actions */}
       <header className="nc-world-header">
@@ -201,11 +160,6 @@ export function WorldChrome({
               onChange={(e) => onGeminiConfigChange({ ...geminiConfig, apiKey: e.target.value })}
             />
             <span className="nc-hint">Stored locally in your browser.</span>
-            {llmError && (
-              <span style={{ fontSize: 11, color: '#ffb4ab', lineHeight: 1.4 }}>
-                Last error: {llmError}
-              </span>
-            )}
           </div>
 
           <div className="nc-field">
