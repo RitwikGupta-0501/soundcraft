@@ -78,14 +78,97 @@ export function App() {
     engineRef.current?.setReducedMotion(next);
   };
 
-  const handleExportPoster = () => {
-    const dataUrl = engineRef.current?.capturePosterPNG();
-    if (!dataUrl) return;
-    const slug = (analysis.currentWorld?.spec.title ?? 'world').toLowerCase().replace(/\s+/g, '-');
-    const a = document.createElement('a');
-    a.href = dataUrl;
-    a.download = `soundcraft-${slug}.png`;
-    a.click();
+  const handleExportPoster = async () => {
+    const rawDataUrl = engineRef.current?.capturePosterPNG();
+    const spec = analysis.currentWorld?.spec;
+    if (!rawDataUrl || !spec) return;
+
+    try {
+      const img = new Image();
+      img.src = rawDataUrl;
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('Failed to load snapshot'));
+      });
+
+      // Compose classic archival Polaroid frame around the exact current camera view
+      const photoW = 1080;
+      const photoH = 1080;
+      const sidePad = 64;
+      const topPad = 64;
+      const bottomPad = 230;
+      const cw = photoW + sidePad * 2;
+      const ch = topPad + photoH + bottomPad;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = cw;
+      canvas.height = ch;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      // Subtle warm Polaroid paper stock
+      const paper = ctx.createLinearGradient(0, 0, cw, ch);
+      paper.addColorStop(0, '#faf6ef');
+      paper.addColorStop(1, '#efe8dc');
+      ctx.fillStyle = paper;
+      ctx.fillRect(0, 0, cw, ch);
+
+      // Center-crop current camera snapshot cleanly to square photo window
+      const srcAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+      let sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight;
+      if (srcAspect > 1) {
+        sw = sh;
+        sx = (img.naturalWidth - sw) / 2;
+      } else {
+        sh = sw;
+        sy = (img.naturalHeight - sh) / 2;
+      }
+
+      ctx.save();
+      ctx.fillStyle = '#120d07';
+      ctx.fillRect(sidePad, topPad, photoW, photoH);
+      ctx.drawImage(img, sx, sy, sw, sh, sidePad, topPad, photoW, photoH);
+      // Thin inner photo recess border
+      ctx.strokeStyle = 'rgba(18, 13, 7, 0.14)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(sidePad, topPad, photoW, photoH);
+      ctx.restore();
+
+      // Song caption in Playfair Display serif
+      const titleText = spec.title || 'Untitled Track';
+      const artistText = spec.artist || '';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#201b13';
+      ctx.font = 'italic 500 54px "Playfair Display", Georgia, serif';
+      const maxTextW = photoW - 40;
+      ctx.fillText(titleText, cw / 2, topPad + photoH + 108, maxTextW);
+
+      if (artistText) {
+        ctx.fillStyle = '#6c5c48';
+        ctx.font = '400 28px "Raleway", -apple-system, sans-serif';
+        ctx.fillText(artistText, cw / 2, topPad + photoH + 156, maxTextW);
+      }
+
+      // Subtle archival stamp at bottom corner
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(108, 92, 72, 0.55)';
+      ctx.font = '400 16px "Red Hat Mono", monospace';
+      ctx.fillText('SOUNDCRAFT', cw - sidePad, ch - 28);
+
+      const polaroidUrl = canvas.toDataURL('image/png');
+      const slug = titleText.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'world';
+      const a = document.createElement('a');
+      a.href = polaroidUrl;
+      a.download = `soundcraft-${slug}-polaroid.png`;
+      a.click();
+    } catch {
+      // Fallback to raw snapshot if canvas compositing fails
+      const slug = (spec.title || 'world').toLowerCase().replace(/\s+/g, '-');
+      const a = document.createElement('a');
+      a.href = rawDataUrl;
+      a.download = `soundcraft-${slug}.png`;
+      a.click();
+    }
   };
 
   const handleDrop = (e: React.DragEvent) => {

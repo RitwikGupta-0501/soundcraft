@@ -135,7 +135,7 @@ export function WorldChrome({
           >
             <Box size={17} />
           </button>
-          <button type="button" className="nc-dock-btn" data-tooltip="Export Poster" aria-label="Export Poster" onClick={onExportPoster}>
+          <button type="button" className="nc-dock-btn" data-tooltip="Save Polaroid" aria-label="Save Polaroid" onClick={onExportPoster}>
             <Camera size={17} />
           </button>
           <button
