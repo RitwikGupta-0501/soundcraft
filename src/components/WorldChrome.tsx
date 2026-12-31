@@ -246,9 +246,9 @@ export function WorldChrome({
         </div>
       )}
 
-      {/* Sleek Bottom Player Bar — morphs in cleanly from Act II loading pill */}
+      {/* Sleek Bottom Player Bar — fades in cleanly at bottom anchor */}
       <footer className="nc-player-wrap">
-        <div className="nc-player-bar nc-player-reveal">
+        <div className="nc-player-bar">
           <button
             type="button"
             className="nc-play-btn"

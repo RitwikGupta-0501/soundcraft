@@ -38,26 +38,34 @@ export function GenesisLoader({
       style={{
         pointerEvents: visible && !draining ? 'auto' : 'none',
         opacity: visible ? fadeOut : 0,
+        transition: draining ? 'opacity 520ms cubic-bezier(0.22, 1, 0.36, 1)' : undefined,
       }}
     >
-      <header className="nc-brand-bar">
+      <header className="nc-brand-bar" style={{ opacity: draining ? 0 : 1, transition: 'opacity 320ms ease' }}>
         <div className="nc-brand">
           <AudioLines size={16} color="var(--nc-primary)" />
           <span>Soundcraft</span>
         </div>
       </header>
 
-      {/* Quiet, timeless editorial centerpiece over the mountain horizon */}
-      <main className={`nc-genesis-center ${visible && !draining ? 'nc-fade-lift' : ''}`}>
+      {/* Quiet, timeless editorial centerpiece — simply fades out when ready */}
+      <main
+        className={`nc-genesis-center ${visible && !draining ? 'nc-fade-lift' : ''}`}
+        style={{
+          opacity: draining ? 0 : undefined,
+          transition: 'opacity 380ms ease, transform 480ms ease',
+          transform: draining ? 'translateY(-8px)' : undefined,
+        }}
+      >
         <h2 className="nc-genesis-title">{trackTitle || 'Untitled Track'}</h2>
         {artist && <p className="nc-genesis-artist">{artist}</p>}
         <div className="nc-genesis-rule" />
       </main>
 
-      {/* Minimal loading pill: animated amber ball + live generation text */}
-      {visible && (
+      {/* Anchored bottom pill (no jumping!) — hides smoothly as Act III player bar fades in */}
+      {visible && !draining && (
         <div className="nc-player-wrap">
-          <div className="nc-player-bar loading nc-morph-from-center nc-loading-pill">
+          <div className="nc-player-bar loading nc-loading-pill">
             <span className="nc-loading-orb" aria-hidden="true" />
             <span className="nc-loading-text">{label}</span>
           </div>
