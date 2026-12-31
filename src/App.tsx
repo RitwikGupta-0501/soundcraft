@@ -6,7 +6,6 @@ import { WorldChrome } from './components/WorldChrome';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { useSongAnalysis } from './hooks/useSongAnalysis';
 import { SoundcraftEngine, ViewMode } from './render/SoundcraftEngine';
-import { SectionType } from './types/worldSpec';
 import { BuiltWorld } from './world/buildWorld';
 
 export function App() {
@@ -15,7 +14,6 @@ export function App() {
 
   const [viewMode, setViewMode] = useState<ViewMode>('2.5d');
   const [reducedMotion, setReducedMotion] = useState(false);
-  const [activeSection, setActiveSection] = useState<SectionType | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
   const [drainProgress, setDrainProgress] = useState(0);
   const [draining, setDraining] = useState(false);
@@ -56,7 +54,7 @@ export function App() {
         return { currentTime: frame.currentTime, duration: frame.duration, playing: frame.playing };
       },
       {
-        onActiveSectionChange: setActiveSection,
+        onActiveSectionChange: () => {},
       }
     );
     engineRef.current = engine;
@@ -248,13 +246,27 @@ export function App() {
     }
   }, [analysis.pipelineStage, analysis.currentWorld, reducedMotion]);
 
-  // Smooth crossfade from Nocturnal Cinema backdrop onto the fully built 3D diorama
-  const worldFade = showWorld ? 1 : draining ? drainProgress : 0;
-  const worldEase = 1 - Math.pow(1 - worldFade, 2.4);
+  // World is the LAST thing that fades in:
+  //   0.00 -> 0.45: Act 2 text fades out, persistent pill morphs to player bar, controls fade in, bg transitions
+  //   0.38 -> 1.00: 3D diorama world fades gently in underneath
+  const worldFade = showWorld ? 1 : draining ? Math.max(0, Math.min(1, (drainProgress - 0.38) / 0.62)) : 0;
+  const worldEase = 1 - Math.pow(1 - worldFade, 2.2);
+  const bgFade = showWorld ? 0 : draining ? Math.max(0, 1 - drainProgress * 1.4) : 1;
+  const showWorldUI = showWorld || isRevealing;
+  const controlsVisible = showWorld || (isRevealing && drainProgress >= 0.12);
+  const loadingPillLabel =
+    analysis.statusMessage ||
+    (analysis.pipelineStage === 'listening'
+      ? 'Listening to the song…'
+      : analysis.pipelineStage === 'reading'
+      ? 'Reading lyrics & mood…'
+      : analysis.pipelineStage === 'sculpting'
+      ? 'Sculpting the terrain…'
+      : 'Preparing…');
 
   return (
     <div className="nc-app" onDragOver={(e) => e.preventDefault()} onDrop={handleDrop}>
-      {/* Live Full-Bleed Three.js Diorama Canvas */}
+      {/* Live Full-Bleed Three.js Diorama Canvas — LAST to fade in! */}
       <div
         ref={canvasHostRef}
         className="nc-canvas-host"
@@ -264,7 +276,7 @@ export function App() {
       {/* Single persistent backdrop shared by Act I & Act II */}
       <div
         className={`nc-shared-backdrop ${showBackdrop ? '' : 'hidden'} ${showGenesis ? 'dimmed' : ''}`}
-        style={isRevealing ? { opacity: Math.max(0, 1 - worldEase) } : undefined}
+        style={isRevealing ? { opacity: bgFade } : undefined}
       >
         <img src="/exploration_a_backdrop.jpg" alt="" aria-hidden="true" className="nc-backdrop-img" />
         <div className="nc-backdrop" />
@@ -279,7 +291,7 @@ export function App() {
         onOpenNotes={() => setNotesOpen(true)}
       />
 
-      {/* Act II — Liquid Prism Cube Loader & Drain Reveal */}
+      {/* Act II — Editorial Genesis Loader */}
       <GenesisLoader
         visible={showGenesis}
         draining={isRevealing}
@@ -290,9 +302,18 @@ export function App() {
         statusMessage={analysis.statusMessage}
       />
 
-      {/* Act III — Full-Bleed World + Sleek Floating Player (smooth fade-in, zero pop!) */}
-      {showWorld && analysis.currentWorld && (
-        <div className="nc-world-fade-in">
+      {/* Single Persistent Bottom Pill during Act II (stays pinned at bottom: 28px until WorldChrome takes over seamlessly) */}
+      {analysis.isAnalyzing && (
+        <div className="nc-player-wrap">
+          <div className="nc-player-bar loading nc-loading-pill nc-search-glide-pill">
+            <span className="nc-loading-text">{loadingPillLabel}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Act III — Full-Bleed World Controls & Persistent Morphed Player Bar */}
+      {showWorldUI && analysis.currentWorld && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 12, pointerEvents: 'none' }}>
           <WorldChrome
             world={analysis.currentWorld}
             viewMode={viewMode}
@@ -301,8 +322,10 @@ export function App() {
             isPlaying={player.isPlaying}
             currentTime={player.currentTime}
             duration={player.duration}
-            activeSection={activeSection}
             geminiConfig={analysis.geminiConfig}
+            loading={false}
+            loadingText={loadingPillLabel}
+            showChrome={controlsVisible}
             onNewSong={() => {
               player.stop(0);
               analysis.resetToLanding();

@@ -12,24 +12,13 @@ interface GenesisLoaderProps {
   statusMessage?: string;
 }
 
-const STAGE_LABEL: Record<PipelineStage, string> = {
-  idle: 'Preparing…',
-  listening: 'Listening to the song…',
-  reading: 'Reading lyrics & mood…',
-  sculpting: 'Sculpting the terrain…',
-  done: 'Opening your world…',
-};
-
 export function GenesisLoader({
   visible,
   draining,
   drainProgress,
   trackTitle,
   artist,
-  stage,
-  statusMessage,
 }: GenesisLoaderProps) {
-  const label = statusMessage || STAGE_LABEL[stage];
   const fadeOut = draining ? Math.max(0, 1 - drainProgress * 1.45) : 1;
 
   return (
@@ -58,15 +47,6 @@ export function GenesisLoader({
         {artist && <p className="nc-genesis-artist">{artist}</p>}
         <div className="nc-genesis-rule" />
       </main>
-
-      {/* Search bar glides smoothly down from center into the bottom loading pill */}
-      {visible && !draining && (
-        <div className="nc-player-wrap">
-          <div className="nc-player-bar loading nc-loading-pill nc-search-glide-pill">
-            <span className="nc-loading-text">{label}</span>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
