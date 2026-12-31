@@ -187,7 +187,7 @@ export function LandingScreen({
           >
             <span>Made with</span>
             <Heart size={11} fill="var(--nc-primary)" color="var(--nc-primary)" aria-hidden="true" />
-            <span>By Ritwik Gupta</span>
+            <span>By <span style={{ textDecoration: 'underline', textUnderlineOffset: 4 }}>Ritwik Gupta</span></span>
           </a>
           <span style={{ opacity: 0.35 }} aria-hidden="true">·</span>
           <button type="button" className="nc-link-btn" onClick={onOpenNotes}>
@@ -236,7 +236,7 @@ export function NotesModal({ open, onClose }: NotesModalProps) {
           >
             <span>Made with</span>
             <Heart size={11} fill="var(--nc-primary)" color="var(--nc-primary)" aria-hidden="true" />
-            <span>By Ritwik Gupta</span>
+            <span>By <span style={{ textDecoration: 'underline', textUnderlineOffset: 4 }}>Ritwik Gupta</span></span>
           </a>
         </div>
       </div>
