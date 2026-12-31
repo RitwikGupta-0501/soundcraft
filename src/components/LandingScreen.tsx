@@ -183,7 +183,14 @@ export function LandingScreen({
             target="_blank"
             rel="noreferrer"
             className="nc-link-btn"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'underline', textUnderlineOffset: 4 }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              textDecoration: 'none',
+              borderBottom: '1px solid currentColor',
+              paddingBottom: 1,
+            }}
           >
             <span>Made with</span>
             <Heart size={11} fill="var(--nc-primary)" color="var(--nc-primary)" aria-hidden="true" />
@@ -232,7 +239,14 @@ export function NotesModal({ open, onClose }: NotesModalProps) {
             target="_blank"
             rel="noreferrer"
             className="nc-link-btn"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'underline', textUnderlineOffset: 4 }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              textDecoration: 'none',
+              borderBottom: '1px solid currentColor',
+              paddingBottom: 1,
+            }}
           >
             <span>Made with</span>
             <Heart size={11} fill="var(--nc-primary)" color="var(--nc-primary)" aria-hidden="true" />
