@@ -113,11 +113,11 @@ export function App() {
       setDraining(true);
       setDrainProgress(0);
       const start = performance.now();
-      const dur = 1250;
+      const dur = 1450;
       let raf = 0;
       const step = (now: number) => {
         const p = Math.min(1, (now - start) / dur);
-        setDrainProgress(1 - Math.pow(1 - p, 2.2));
+        setDrainProgress(p);
         if (p < 1) {
           raf = requestAnimationFrame(step);
         } else {
@@ -133,13 +133,29 @@ export function App() {
     }
   }, [analysis.pipelineStage, analysis.currentWorld, reducedMotion]);
 
+  // Phase 2 (0.56 -> 1.0): AFTER crossing the glass, fade the fully built 3D world cleanly in
+  const worldFade =
+    showWorld
+      ? 1
+      : draining
+      ? Math.max(0, Math.min(1, (drainProgress - 0.56) / 0.44))
+      : 0;
+  const worldEase = 1 - Math.pow(1 - worldFade, 2.6);
+
   return (
     <div className="nc-app" onDragOver={(e) => e.preventDefault()} onDrop={handleDrop}>
-      {/* Live Full-Bleed Three.js Diorama Canvas */}
-      <div ref={canvasHostRef} className="nc-canvas-host" />
+      {/* Live Full-Bleed Three.js Diorama Canvas — fades in cleanly AFTER crossing the glass */}
+      <div
+        ref={canvasHostRef}
+        className="nc-canvas-host"
+        style={{ opacity: showLanding ? 0 : worldEase }}
+      />
 
-      {/* Single persistent backdrop shared by Act I & Act II — eliminates flash on transition */}
-      <div className={`nc-shared-backdrop ${showBackdrop ? '' : 'hidden'} ${showGenesis ? 'dimmed' : ''}`}>
+      {/* Single persistent backdrop shared by Act I & Act II — fades cleanly right after crossing the glass */}
+      <div
+        className={`nc-shared-backdrop ${showBackdrop ? '' : 'hidden'} ${showGenesis ? 'dimmed' : ''}`}
+        style={draining ? { opacity: Math.max(0, 1 - worldEase) } : undefined}
+      >
         <img src="/exploration_a_backdrop.jpg" alt="" aria-hidden="true" className="nc-backdrop-img" />
         <div className="nc-backdrop" />
         <div className="nc-grain" />
