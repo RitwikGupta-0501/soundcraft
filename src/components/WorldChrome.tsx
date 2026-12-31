@@ -2,9 +2,9 @@ import { useState } from 'react';
 import {
   Box,
   Camera,
-  Library,
   Pause,
   Play,
+  Plus,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
@@ -120,7 +120,7 @@ export function WorldChrome({
 
         <nav className="nc-icon-dock" aria-label="World controls">
           <button type="button" className="nc-dock-btn" data-tooltip="New Song" aria-label="New Song" onClick={onNewSong}>
-            <Library size={17} />
+            <Plus size={18} />
           </button>
           <button
             type="button"
@@ -269,6 +269,11 @@ export function WorldChrome({
           </span>
         </div>
       </footer>
+
+      {/* Quiet bottom-right camera control hint */}
+      <div className="nc-controls-hint" aria-hidden="true">
+        Drag to orbit · Scroll to zoom · Shift+Drag to pan
+      </div>
     </>
   );
 }
