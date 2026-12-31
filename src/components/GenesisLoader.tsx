@@ -16,8 +16,6 @@ export function GenesisLoader({
   visible,
   draining,
   drainProgress,
-  trackTitle,
-  artist,
 }: GenesisLoaderProps) {
   const fadeOut = draining ? Math.max(0, 1 - drainProgress * 1.45) : 1;
 
@@ -35,18 +33,6 @@ export function GenesisLoader({
           <span>Soundcraft</span>
         </div>
       </header>
-
-      {/* Quiet, timeless editorial centerpiece — stays centered and fades smoothly out */}
-      <main
-        className={`nc-genesis-center ${visible && !draining ? 'nc-fade-lift' : ''}`}
-        style={{
-          opacity: draining ? fadeOut : undefined,
-        }}
-      >
-        <h2 className="nc-genesis-title">{trackTitle || 'Untitled Track'}</h2>
-        {artist && <p className="nc-genesis-artist">{artist}</p>}
-        <div className="nc-genesis-rule" />
-      </main>
     </div>
   );
 }

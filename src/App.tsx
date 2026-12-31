@@ -302,6 +302,64 @@ export function App() {
         statusMessage={analysis.statusMessage}
       />
 
+      {/* Single Persistent Song Title + Artist: dead-center in Act II -> glides seamlessly to top-left in Act III! */}
+      {(analysis.isAnalyzing || isRevealing || showWorld) && (
+        <div
+          style={{
+            position: 'fixed',
+            zIndex: 14,
+            pointerEvents: 'none',
+            left: analysis.isAnalyzing ? '50%' : '44px',
+            top: analysis.isAnalyzing ? '48%' : '28px',
+            transform: analysis.isAnalyzing ? 'translate(-50%, -50%)' : 'translate(0, 0)',
+            textAlign: analysis.isAnalyzing ? 'center' : 'left',
+            transition:
+              'left 760ms cubic-bezier(0.22, 1, 0.36, 1), top 760ms cubic-bezier(0.22, 1, 0.36, 1), transform 760ms cubic-bezier(0.22, 1, 0.36, 1)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: analysis.isAnalyzing ? 'center' : 'flex-start',
+            gap: analysis.isAnalyzing ? 10 : 4,
+            textShadow: '0 8px 34px rgba(0, 0, 0, 0.72)',
+          }}
+        >
+          <h1
+            style={{
+              margin: 0,
+              fontFamily: 'var(--font-display)',
+              fontWeight: analysis.isAnalyzing ? 400 : 400,
+              fontStyle: analysis.isAnalyzing ? 'italic' : 'normal',
+              fontSize: analysis.isAnalyzing ? 'clamp(30px, 4vw, 48px)' : 'clamp(26px, 2.8vw, 36px)',
+              lineHeight: 1.15,
+              color: 'var(--nc-cream)',
+              transition: 'font-size 760ms cubic-bezier(0.22, 1, 0.36, 1)',
+            }}
+          >
+            {analysis.currentWorld?.spec.title || analysis.trackTitle || 'Untitled Track'}
+          </h1>
+          {(analysis.currentWorld?.spec.artist || analysis.artist) && (
+            <p
+              style={{
+                margin: 0,
+                fontSize: analysis.isAnalyzing ? 15 : 14,
+                letterSpacing: analysis.isAnalyzing ? '0.06em' : '0.01em',
+                color: 'var(--nc-sand)',
+                opacity: analysis.isAnalyzing ? 0.82 : 0.92,
+                transition: 'font-size 760ms ease, opacity 760ms ease',
+              }}
+            >
+              {analysis.currentWorld?.spec.artist || analysis.artist}
+            </p>
+          )}
+          <div
+            className="nc-genesis-rule"
+            style={{
+              opacity: analysis.isAnalyzing ? 0.65 : 0,
+              transition: 'opacity 360ms ease',
+            }}
+          />
+        </div>
+      )}
+
       {/* Single Persistent Bottom Pill during Act II (stays pinned at bottom: 28px until WorldChrome takes over seamlessly) */}
       {analysis.isAnalyzing && (
         <div className="nc-player-wrap">

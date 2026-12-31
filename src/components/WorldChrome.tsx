@@ -73,14 +73,9 @@ export function WorldChrome({
       <div className="nc-scrim-top" />
       <div className="nc-scrim-bottom" />
 
-      {/* Top Floating Overlay: Minimal Song Title + Artist & Quiet Icon Actions */}
+      {/* Top Floating Overlay: Quiet Icon Actions (Song title/artist is rendered persistently by App for seamless Act 2->3 glide!) */}
       <div style={{ opacity: showChrome ? 1 : 0, transition: 'opacity 520ms cubic-bezier(0.22, 1, 0.36, 1)', pointerEvents: 'none' }}>
-        <header className="nc-world-header">
-          <div className="nc-world-title-block">
-            <h1 className="nc-world-title">{world.spec.title}</h1>
-            {world.spec.artist && <p className="nc-world-artist">{world.spec.artist}</p>}
-          </div>
-
+        <header className="nc-world-header" style={{ justifyContent: 'flex-end' }}>
           <nav className="nc-icon-dock" aria-label="World controls">
             <button type="button" className="nc-dock-btn" data-tooltip="New Song" aria-label="New Song" onClick={onNewSong}>
               <Plus size={18} />
