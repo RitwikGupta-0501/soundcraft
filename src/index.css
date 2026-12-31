@@ -1160,3 +1160,74 @@ html, body, #root {
     display: none;
   }
 }
+
+/* Short-height / Mobile Landscape (e.g. 844x390) — prevents vertical overlap */
+@media (max-height: 520px) {
+  .nc-screen {
+    padding: 12px 24px max(12px, env(safe-area-inset-bottom, 12px));
+  }
+  .nc-prologue.docked {
+    top: 48px;
+    transform: translate(-50%, -50%) scale(0.4);
+    width: 80vw;
+  }
+  .nc-prologue-rule {
+    display: none;
+  }
+  .nc-landing-main {
+    padding-top: 26px;
+  }
+  .nc-landing-inner {
+    gap: 14px;
+  }
+  .nc-display-heading {
+    font-size: clamp(22px, 5.8vh, 30px);
+    line-height: 1.15;
+  }
+  .nc-controls-cluster {
+    gap: 8px;
+  }
+  .nc-search-capsule {
+    padding: 5px 6px 5px 14px;
+  }
+  .nc-search-submit {
+    width: 34px;
+    height: 34px;
+  }
+  .nc-suggestions {
+    max-height: 44vh;
+  }
+  .nc-upload-btn {
+    padding: 6px 14px;
+    font-size: 12px;
+  }
+  .nc-footer {
+    font-size: 11px;
+    gap: 10px;
+  }
+  .nc-world-header {
+    top: 12px;
+    left: 20px;
+    right: 20px;
+  }
+  .nc-persistent-title.docked {
+    top: 12px;
+    left: 20px;
+  }
+  .nc-persistent-title.docked h1 {
+    font-size: 20px;
+  }
+  .nc-player-wrap {
+    bottom: max(12px, env(safe-area-inset-bottom, 12px));
+  }
+  .nc-player-bar {
+    padding: 7px 14px 7px 10px;
+  }
+  .nc-play-btn {
+    width: 34px;
+    height: 34px;
+  }
+  .nc-controls-hint {
+    display: none;
+  }
+}
