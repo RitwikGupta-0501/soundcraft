@@ -47,17 +47,21 @@ export function GenesisLoader({
         pointerEvents: visible && !draining ? 'auto' : 'none',
       }}
     >
-      {/* Full-viewport WebGL glass squircle -> morphs cleanly into exact window dimensions */}
+      {/* Full-viewport WebGL glass squircle -> soft bloom entrance, then morphs to window dimensions */}
       {visible && (
-        <HalftoneGlassSquircle
-          size={248}
-          expand={expandEase}
-          style={{
-            transform: `scale(${glassZoom.toFixed(3)})`,
-            opacity: squircleOpacity,
-            zIndex: 4,
-          }}
-        />
+        <div
+          className={!draining ? 'nc-glass-enter' : undefined}
+          style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 4 }}
+        >
+          <HalftoneGlassSquircle
+            size={248}
+            expand={expandEase}
+            style={{
+              transform: `scale(${glassZoom.toFixed(3)})`,
+              opacity: squircleOpacity,
+            }}
+          />
+        </div>
       )}
 
       <header className="nc-brand-bar" style={{ opacity: textOpacity, zIndex: 12 }}>
@@ -72,12 +76,12 @@ export function GenesisLoader({
 
       {/* Positioned cleanly below the centered squircle */}
       <main
-        className="nc-genesis-center"
+        className={`nc-genesis-center ${visible && !draining ? 'nc-fade-lift' : ''}`}
         style={{
           justifyContent: 'flex-end',
           paddingBottom: 112,
           gap: 6,
-          opacity: textOpacity,
+          opacity: draining ? textOpacity : undefined,
           zIndex: 12,
         }}
       >
