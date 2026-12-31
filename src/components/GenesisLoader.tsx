@@ -17,17 +17,17 @@ export function GenesisLoader({
   draining,
   drainProgress,
 }: GenesisLoaderProps) {
-  const fadeOut = draining ? Math.max(0, 1 - drainProgress * 1.45) : 1;
+  // Beat 1 (0.00 -> 0.16): Soundcraft top-left logo fades cleanly out first
+  const logoOpacity = draining ? Math.max(0, 1 - drainProgress / 0.16) : 1;
 
   return (
     <div
       className={`nc-screen ${visible ? '' : 'nc-screen-exit'}`}
       style={{
         pointerEvents: visible && !draining ? 'auto' : 'none',
-        opacity: visible ? fadeOut : 0,
       }}
     >
-      <header className="nc-brand-bar" style={{ opacity: draining ? fadeOut : 1 }}>
+      <header className="nc-brand-bar" style={{ opacity: logoOpacity }}>
         <div className="nc-brand">
           <SoundcraftLogo size={20} />
           <span>Soundcraft</span>

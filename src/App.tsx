@@ -224,7 +224,8 @@ export function App() {
       setDraining(true);
       setDrainProgress(0);
       const start = performance.now();
-      const dur = 820;
+      // 3.2s unhurried 5-beat choreography so every step is unmistakably readable
+      const dur = 3200;
       let raf = 0;
       const step = (now: number) => {
         const p = Math.min(1, (now - start) / dur);
@@ -246,14 +247,19 @@ export function App() {
     }
   }, [analysis.pipelineStage, analysis.currentWorld, reducedMotion]);
 
-  // World is the LAST thing that fades in:
-  //   0.00 -> 0.45: Act 2 text fades out, persistent pill morphs to player bar, controls fade in, bg transitions
-  //   0.38 -> 1.00: 3D diorama world fades gently in underneath
-  const worldFade = showWorld ? 1 : draining ? Math.max(0, Math.min(1, (drainProgress - 0.38) / 0.62)) : 0;
+  // Exact 5-beat Act 2 -> Act 3 sequence:
+  //   Beat 1 (0.00 -> 0.16): Soundcraft logo fades out (handled in GenesisLoader)
+  //   Beat 2 (0.16 -> 0.42): Center song title & artist glide to top-left
+  //   Beat 3 (0.42 -> 0.64): Top-right controls + bottom-right hint fade in while bg shifts
+  //   Beat 4 (0.64 -> 0.80): Bottom loading pill morphs into full Player Bar
+  //   Beat 5 (0.80 -> 1.00): 3D diorama world fades in last
+  const titleMoved = showWorld || (isRevealing && drainProgress >= 0.16);
+  const chromeIn = showWorld || (isRevealing && drainProgress >= 0.42);
+  const barMorphed = showWorld || (isRevealing && drainProgress >= 0.64);
+  const bgFade = showWorld ? 0 : isRevealing ? Math.max(0, 1 - Math.max(0, (drainProgress - 0.42) / 0.22)) : 1;
+  const worldFade = showWorld ? 1 : isRevealing ? Math.max(0, Math.min(1, (drainProgress - 0.8) / 0.2)) : 0;
   const worldEase = 1 - Math.pow(1 - worldFade, 2.2);
-  const bgFade = showWorld ? 0 : draining ? Math.max(0, 1 - drainProgress * 1.4) : 1;
   const showWorldUI = showWorld || isRevealing;
-  const controlsVisible = showWorld || (isRevealing && drainProgress >= 0.12);
   const loadingPillLabel =
     analysis.statusMessage ||
     (analysis.pipelineStage === 'listening'
@@ -265,15 +271,24 @@ export function App() {
       : 'Preparing…');
 
   return (
-    <div className="nc-app" onDragOver={(e) => e.preventDefault()} onDrop={handleDrop}>
-      {/* Live Full-Bleed Three.js Diorama Canvas — LAST to fade in! */}
+    <div
+      className="nc-app"
+      style={{
+        background: analysis.currentWorld && (isRevealing || showWorld)
+          ? analysis.currentWorld.palette.sky
+          : undefined,
+      }}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={handleDrop}
+    >
+      {/* Live Full-Bleed Three.js Diorama Canvas — Beat 5 (LAST to fade in!) */}
       <div
         ref={canvasHostRef}
         className="nc-canvas-host"
         style={{ opacity: showLanding ? 0 : worldEase }}
       />
 
-      {/* Single persistent backdrop shared by Act I & Act II */}
+      {/* Single persistent backdrop shared by Act I & Act II — Beat 3 fades it into song sky */}
       <div
         className={`nc-shared-backdrop ${showBackdrop ? '' : 'hidden'} ${showGenesis ? 'dimmed' : ''}`}
         style={isRevealing ? { opacity: bgFade } : undefined}
@@ -302,23 +317,23 @@ export function App() {
         statusMessage={analysis.statusMessage}
       />
 
-      {/* Single Persistent Song Title + Artist: dead-center in Act II -> glides seamlessly to top-left in Act III! */}
+      {/* Persistent Song Title + Artist — Beat 2 glides dead-center -> top-left */}
       {(analysis.isAnalyzing || isRevealing || showWorld) && (
         <div
           style={{
             position: 'fixed',
             zIndex: 14,
             pointerEvents: 'none',
-            left: analysis.isAnalyzing ? '50%' : '44px',
-            top: analysis.isAnalyzing ? '48%' : '28px',
-            transform: analysis.isAnalyzing ? 'translate(-50%, -50%)' : 'translate(0, 0)',
-            textAlign: analysis.isAnalyzing ? 'center' : 'left',
+            left: !titleMoved ? '50%' : '44px',
+            top: !titleMoved ? '48%' : '28px',
+            transform: !titleMoved ? 'translate(-50%, -50%)' : 'translate(0, 0)',
+            textAlign: !titleMoved ? 'center' : 'left',
             transition:
-              'left 760ms cubic-bezier(0.22, 1, 0.36, 1), top 760ms cubic-bezier(0.22, 1, 0.36, 1), transform 760ms cubic-bezier(0.22, 1, 0.36, 1)',
+              'left 820ms cubic-bezier(0.22, 1, 0.36, 1), top 820ms cubic-bezier(0.22, 1, 0.36, 1), transform 820ms cubic-bezier(0.22, 1, 0.36, 1)',
             display: 'flex',
             flexDirection: 'column',
-            alignItems: analysis.isAnalyzing ? 'center' : 'flex-start',
-            gap: analysis.isAnalyzing ? 10 : 4,
+            alignItems: !titleMoved ? 'center' : 'flex-start',
+            gap: !titleMoved ? 10 : 4,
             textShadow: '0 8px 34px rgba(0, 0, 0, 0.72)',
           }}
         >
@@ -326,12 +341,12 @@ export function App() {
             style={{
               margin: 0,
               fontFamily: 'var(--font-display)',
-              fontWeight: analysis.isAnalyzing ? 400 : 400,
-              fontStyle: analysis.isAnalyzing ? 'italic' : 'normal',
-              fontSize: analysis.isAnalyzing ? 'clamp(30px, 4vw, 48px)' : 'clamp(26px, 2.8vw, 36px)',
+              fontWeight: 400,
+              fontStyle: !titleMoved ? 'italic' : 'normal',
+              fontSize: !titleMoved ? 'clamp(30px, 4vw, 48px)' : 'clamp(26px, 2.8vw, 36px)',
               lineHeight: 1.15,
               color: 'var(--nc-cream)',
-              transition: 'font-size 760ms cubic-bezier(0.22, 1, 0.36, 1)',
+              transition: 'font-size 820ms cubic-bezier(0.22, 1, 0.36, 1)',
             }}
           >
             {analysis.currentWorld?.spec.title || analysis.trackTitle || 'Untitled Track'}
@@ -340,11 +355,11 @@ export function App() {
             <p
               style={{
                 margin: 0,
-                fontSize: analysis.isAnalyzing ? 15 : 14,
-                letterSpacing: analysis.isAnalyzing ? '0.06em' : '0.01em',
+                fontSize: !titleMoved ? 15 : 14,
+                letterSpacing: !titleMoved ? '0.06em' : '0.01em',
                 color: 'var(--nc-sand)',
-                opacity: analysis.isAnalyzing ? 0.82 : 0.92,
-                transition: 'font-size 760ms ease, opacity 760ms ease',
+                opacity: !titleMoved ? 0.82 : 0.92,
+                transition: 'font-size 820ms ease, opacity 820ms ease',
               }}
             >
               {analysis.currentWorld?.spec.artist || analysis.artist}
@@ -353,14 +368,14 @@ export function App() {
           <div
             className="nc-genesis-rule"
             style={{
-              opacity: analysis.isAnalyzing ? 0.65 : 0,
+              opacity: !titleMoved ? 0.65 : 0,
               transition: 'opacity 360ms ease',
             }}
           />
         </div>
       )}
 
-      {/* Single Persistent Bottom Pill during Act II (stays pinned at bottom: 28px until WorldChrome takes over seamlessly) */}
+      {/* Single Persistent Bottom Pill during Act II (handed off seamlessly at Beat 4!) */}
       {analysis.isAnalyzing && (
         <div className="nc-player-wrap">
           <div className="nc-player-bar loading nc-loading-pill nc-search-glide-pill">
@@ -369,7 +384,7 @@ export function App() {
         </div>
       )}
 
-      {/* Act III — Full-Bleed World Controls & Persistent Morphed Player Bar */}
+      {/* Act III — Beat 3 controls fade in, Beat 4 pill morphs to player bar */}
       {showWorldUI && analysis.currentWorld && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 12, pointerEvents: 'none' }}>
           <WorldChrome
@@ -381,9 +396,9 @@ export function App() {
             currentTime={player.currentTime}
             duration={player.duration}
             geminiConfig={analysis.geminiConfig}
-            loading={false}
+            loading={!barMorphed}
             loadingText={loadingPillLabel}
-            showChrome={controlsVisible}
+            showChrome={chromeIn}
             onNewSong={() => {
               player.stop(0);
               analysis.resetToLanding();
