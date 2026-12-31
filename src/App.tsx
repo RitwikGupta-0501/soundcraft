@@ -319,36 +319,9 @@ export function App() {
       {/* Persistent Song Title + Artist — Beat 3 fades in cleanly, then Act 2->3 glides center -> top-left */}
       {(analysis.isAnalyzing || isRevealing || showWorld) && (
         <div
-          className={analysis.isAnalyzing ? 'nc-genesis-title-enter' : undefined}
-          style={{
-            position: 'fixed',
-            zIndex: 14,
-            pointerEvents: 'none',
-            left: !titleMoved ? '50%' : '44px',
-            top: !titleMoved ? '48%' : '28px',
-            transform: !titleMoved ? 'translate(-50%, -50%)' : 'translate(0, 0)',
-            textAlign: !titleMoved ? 'center' : 'left',
-            transition:
-              'left 820ms cubic-bezier(0.22, 1, 0.36, 1), top 820ms cubic-bezier(0.22, 1, 0.36, 1), transform 820ms cubic-bezier(0.22, 1, 0.36, 1)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: !titleMoved ? 'center' : 'flex-start',
-            gap: !titleMoved ? 10 : 4,
-            textShadow: '0 8px 34px rgba(0, 0, 0, 0.72)',
-          }}
+          className={`nc-persistent-title ${titleMoved ? 'docked' : ''} ${analysis.isAnalyzing ? 'nc-genesis-title-enter' : ''}`}
         >
-          <h1
-            style={{
-              margin: 0,
-              fontFamily: 'var(--font-display)',
-              fontWeight: 400,
-              fontStyle: !titleMoved ? 'italic' : 'normal',
-              fontSize: !titleMoved ? 'clamp(30px, 4vw, 48px)' : 'clamp(26px, 2.8vw, 36px)',
-              lineHeight: 1.15,
-              color: 'var(--nc-cream)',
-              transition: 'font-size 820ms cubic-bezier(0.22, 1, 0.36, 1)',
-            }}
-          >
+          <h1>
             {analysis.currentWorld?.spec.title || analysis.trackTitle || 'Untitled Track'}
           </h1>
           {(analysis.currentWorld?.spec.artist || analysis.artist) && (
