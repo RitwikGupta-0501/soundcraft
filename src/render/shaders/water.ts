@@ -27,6 +27,7 @@ export const WATER_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uBass;
   uniform float uEnergy;
+  uniform float uOpacity;
 
   void main() {
     // Map world XZ coordinate into heightmap UV [0..1]
@@ -49,7 +50,7 @@ export const WATER_FRAGMENT_SHADER = /* glsl */ `
     col = mix(col, vec3(0.92, 0.97, 1.0), foam * 0.7);
 
     col += vec3(0.85, 0.95, 1.0) * glint;
-    gl_FragColor = vec4(col, 0.94);
+    gl_FragColor = vec4(col, 0.94 * uOpacity);
 
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

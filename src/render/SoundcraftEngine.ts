@@ -59,6 +59,15 @@ export class SoundcraftEngine {
   private reducedMotion = false;
   private revealProgress = 1;
   private terrainChunks: Array<{ mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; delay: number }> = [];
+  private revealMaterials: Array<{
+    mat: THREE.Material & { opacity: number };
+    baseOpacity: number;
+    baseTransparent: boolean;
+    startAt: number;
+    endAt: number;
+  }> = [];
+  private revealLights: Array<{ light: THREE.PointLight; baseIntensity: number; startAt: number; endAt: number }> = [];
+  private revealObjects: Array<{ obj: THREE.Object3D; baseY: number; startAt: number; endAt: number }> = [];
   private rafId: number | null = null;
   private disposed = false;
 
@@ -274,7 +283,49 @@ export class SoundcraftEngine {
     this.regionAnchors = [];
     this.landmarkAnchors = [];
     this.terrainChunks = [];
+    this.revealMaterials = [];
+    this.revealLights = [];
+    this.revealObjects = [];
     this.pathCurve = null;
+  }
+
+  private registerRevealMaterial(
+    mat: THREE.Material & { opacity: number },
+    startAt: number,
+    endAt: number
+  ): void {
+    const baseOpacity = mat.opacity;
+    const baseTransparent = mat.transparent;
+    if (!this.reducedMotion) {
+      mat.transparent = true;
+      mat.opacity = 0;
+      mat.depthWrite = false;
+    }
+    this.revealMaterials.push({ mat, baseOpacity, baseTransparent, startAt, endAt });
+  }
+
+  private registerObjectReveal(obj: THREE.Object3D, startAt: number, endAt: number, liftOffset = 0): void {
+    const baseY = obj.position.y;
+    if (liftOffset !== 0 && !this.reducedMotion) {
+      obj.position.y = baseY - liftOffset;
+    }
+    if (liftOffset !== 0) {
+      this.revealObjects.push({ obj, baseY, startAt, endAt });
+    }
+    obj.traverse((child) => {
+      if (child instanceof THREE.Mesh || child instanceof THREE.Line || child instanceof THREE.Points) {
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        for (const m of mats) {
+          if (m && 'opacity' in m) {
+            this.registerRevealMaterial(m as THREE.Material & { opacity: number }, startAt, endAt);
+          }
+        }
+      } else if (child instanceof THREE.PointLight) {
+        const baseIntensity = child.intensity;
+        if (!this.reducedMotion) child.intensity = 0;
+        this.revealLights.push({ light: child, baseIntensity, startAt, endAt });
+      }
+    });
   }
 
   private toWorldY(hVal: number, waterLevel: number): number {
@@ -399,6 +450,7 @@ export class SoundcraftEngine {
         uWorldSize: { value: WORLD_SIZE },
         uDeepColor: { value: new THREE.Color(palette.deepWater) },
         uShallowColor: { value: new THREE.Color(palette.shallowWater) },
+        uOpacity: { value: this.reducedMotion ? 1 : 0 },
       },
     });
     const waterMesh = new THREE.Mesh(waterGeo, this.waterMaterial);
@@ -426,10 +478,12 @@ export class SoundcraftEngine {
       });
       const line = new THREE.Line(pathGeo, pathMat);
       line.computeLineDistances();
+      this.registerRevealMaterial(pathMat, 0.55, 0.92);
       this.worldGroup.add(line);
 
       // Bridges over deep water
       const bridgeMat = new THREE.MeshStandardMaterial({ color: palette.strataTop, roughness: 0.9, flatShading: true });
+      this.registerRevealMaterial(bridgeMat, 0.55, 0.92);
       for (const br of world.bridges) {
         const bGeo = new THREE.BoxGeometry(Math.max(0.55, br.length * (WORLD_SIZE / 2)), 0.1, 0.36);
         const bm = new THREE.Mesh(bGeo, bridgeMat);
@@ -442,12 +496,14 @@ export class SoundcraftEngine {
       // Playback Traveller marker moving along the path synced to audio currentTime
       const tGeo = new THREE.OctahedronGeometry(0.24, 0);
       const tMat = new THREE.MeshBasicMaterial({ color: palette.accent });
+      this.registerRevealMaterial(tMat, 0.65, 1.0);
       this.traveller = new THREE.Mesh(tGeo, tMat);
       this.traveller.position.copy(pts3[0]);
       this.worldGroup.add(this.traveller);
 
-      this.travellerLight = new THREE.PointLight(palette.accent, 6, 6, 1.3);
+      this.travellerLight = new THREE.PointLight(palette.accent, this.reducedMotion ? 6 : 0, 6, 1.3);
       this.traveller.add(this.travellerLight);
+      this.revealLights.push({ light: this.travellerLight, baseIntensity: 6, startAt: 0.65, endAt: 1.0 });
     }
 
     // 5. Poisson-disc instanced props
@@ -462,6 +518,7 @@ export class SoundcraftEngine {
       const ly = Math.max(0.06, this.toWorldY(lm.z, waterLevel));
       const built = createHeroStructure(lm.asset, accentCol, true);
       built.group.position.set(lx, ly, lz);
+      this.registerObjectReveal(built.group, 0.56, 0.98, 1.2);
       this.worldGroup.add(built.group);
       this.heroCores.push({
         asset: lm.asset,
@@ -558,19 +615,15 @@ export class SoundcraftEngine {
     wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     wallGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     wallGeo.computeVertexNormals();
-    this.worldGroup.add(
-      new THREE.Mesh(
-        wallGeo,
-        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, flatShading: true, side: THREE.DoubleSide })
-      )
-    );
+    const wallMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, flatShading: true, side: THREE.DoubleSide });
+    this.registerRevealMaterial(wallMat, 0.28, 0.84);
+    this.worldGroup.add(new THREE.Mesh(wallGeo, wallMat));
 
     const baseGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE);
     baseGeo.rotateX(Math.PI / 2);
-    const baseMesh = new THREE.Mesh(
-      baseGeo,
-      new THREE.MeshStandardMaterial({ color: deepEarth, roughness: 1, side: THREE.DoubleSide })
-    );
+    const baseMat = new THREE.MeshStandardMaterial({ color: deepEarth, roughness: 1, side: THREE.DoubleSide });
+    this.registerRevealMaterial(baseMat, 0.28, 0.84);
+    const baseMesh = new THREE.Mesh(baseGeo, baseMat);
     baseMesh.position.y = SLAB_BASE_Y;
     this.worldGroup.add(baseMesh);
 
@@ -578,19 +631,16 @@ export class SoundcraftEngine {
       const wsGeo = new THREE.BufferGeometry();
       wsGeo.setAttribute('position', new THREE.Float32BufferAttribute(waterPositions, 3));
       wsGeo.computeVertexNormals();
-      this.worldGroup.add(
-        new THREE.Mesh(
-          wsGeo,
-          new THREE.MeshPhysicalMaterial({
-            color: palette.shallowWater,
-            transparent: true,
-            opacity: 0.55,
-            roughness: 0.15,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          })
-        )
-      );
+      const wsMat = new THREE.MeshPhysicalMaterial({
+        color: palette.shallowWater,
+        transparent: true,
+        opacity: 0.55,
+        roughness: 0.15,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      this.registerRevealMaterial(wsMat, 0.34, 0.88);
+      this.worldGroup.add(new THREE.Mesh(wsGeo, wsMat));
     }
   }
 
@@ -622,6 +672,9 @@ export class SoundcraftEngine {
         im.setMatrixAt(idx, this.scratchMat);
       });
       im.instanceMatrix.needsUpdate = true;
+      if ('opacity' in mat) {
+        this.registerRevealMaterial(mat as THREE.Material & { opacity: number }, 0.5, 0.94);
+      }
       this.worldGroup.add(im);
     };
 
@@ -791,11 +844,13 @@ export class SoundcraftEngine {
 
     this.clockTime += dt * (this.reducedMotion ? 0.5 : 1 + loud * 0.4);
 
-    // Chunked fade-in + lift reveal across the 16 terrain tiles
+    // Chunked fade-in + lift reveal across all layers (terrain -> slab/water -> props/path/hero)
     if (this.revealProgress < 1) {
       this.revealProgress = Math.min(1, this.revealProgress + dt * 0.46);
+      const rp = this.revealProgress;
+
       for (const chunk of this.terrainChunks) {
-        const local = Math.max(0, Math.min(1, (this.revealProgress - chunk.delay) / 0.32));
+        const local = Math.max(0, Math.min(1, (rp - chunk.delay) / 0.32));
         const ease = 1 - Math.pow(1 - local, 3);
         chunk.mat.opacity = ease;
         chunk.mesh.position.y = -1.8 * (1 - ease);
@@ -804,6 +859,33 @@ export class SoundcraftEngine {
           chunk.mat.depthWrite = true;
           chunk.mat.needsUpdate = true;
         }
+      }
+
+      if (this.waterMaterial) {
+        const wp = Math.max(0, Math.min(1, (rp - 0.25) / 0.58));
+        this.waterMaterial.uniforms.uOpacity.value = 1 - Math.pow(1 - wp, 3);
+      }
+
+      for (const rm of this.revealMaterials) {
+        const lp = Math.max(0, Math.min(1, (rp - rm.startAt) / Math.max(0.01, rm.endAt - rm.startAt)));
+        const ease = 1 - Math.pow(1 - lp, 3);
+        rm.mat.opacity = rm.baseOpacity * ease;
+        if (lp >= 1 && rm.mat.transparent !== rm.baseTransparent) {
+          rm.mat.transparent = rm.baseTransparent;
+          rm.mat.depthWrite = !rm.baseTransparent;
+          rm.mat.needsUpdate = true;
+        }
+      }
+
+      for (const rl of this.revealLights) {
+        const lp = Math.max(0, Math.min(1, (rp - rl.startAt) / Math.max(0.01, rl.endAt - rl.startAt)));
+        rl.light.intensity = rl.baseIntensity * (1 - Math.pow(1 - lp, 3));
+      }
+
+      for (const ro of this.revealObjects) {
+        const lp = Math.max(0, Math.min(1, (rp - ro.startAt) / Math.max(0.01, ro.endAt - ro.startAt)));
+        const ease = 1 - Math.pow(1 - lp, 3);
+        ro.obj.position.y = ro.baseY - 1.2 * (1 - ease);
       }
     }
 
