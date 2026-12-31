@@ -31,6 +31,8 @@ export interface DSPResult {
   /** Raw valence & arousal estimates [0..1] */
   valence: number;
   arousal: number;
+  /** Compact Shazam-style spectrogram constellation fingerprint (encoding/trim resilient) */
+  fingerprint: string;
   /** Per-window vectors for structure segmentation */
   segmentFrames: BeatFrameVector[];
 }
@@ -155,6 +157,14 @@ export function runDSPAnalysis(payload: DSPAnalysisPayload): DSPResult {
 
   const half = windowSize / 2;
   const binHz = sampleRate / windowSize;
+  const fpBands: ReadonlyArray<[number, number]> = [
+    [60, 200],
+    [200, 500],
+    [500, 1200],
+    [1200, 2800],
+    [2800, 6000],
+  ];
+  const constellationPeaks: Array<Array<number>> = [];
 
   for (let w = 0; w < frameCount; w++) {
     const start = Math.min(Math.max(0, w * hop), Math.max(0, samples.length - windowSize));
@@ -180,6 +190,9 @@ export function runDSPAnalysis(payload: DSPAnalysisPayload): DSPResult {
     let flux = 0;
     const chroma = new Float32Array(12);
 
+    const bandMaxMag = new Float32Array(fpBands.length);
+    const bandMaxFreq = new Float32Array(fpBands.length);
+
     for (let k = 1; k < half; k++) {
       const m = Math.hypot(real[k], imag[k]);
       const e = m * m;
@@ -192,6 +205,13 @@ export function runDSPAnalysis(payload: DSPAnalysisPayload): DSPResult {
       if (freq < 250) loE += e;
       else if (freq > 4000) hiE += e;
 
+      for (let b = 0; b < fpBands.length; b++) {
+        if (freq >= fpBands[b][0] && freq < fpBands[b][1] && m > bandMaxMag[b]) {
+          bandMaxMag[b] = m;
+          bandMaxFreq[b] = freq;
+        }
+      }
+
       const diff = m - prevMag[k];
       if (diff > 0) flux += diff;
       prevMag[k] = m;
@@ -203,6 +223,18 @@ export function runDSPAnalysis(payload: DSPAnalysisPayload): DSPResult {
         globalChroma[pc] += m;
       }
     }
+
+    // Keep quantized local peak stars that exceed the frame's mean magnitude (noise-robust)
+    const meanFrameMag = totalMag / Math.max(1, half - 1);
+    const frameStars: number[] = [];
+    for (let b = 0; b < fpBands.length; b++) {
+      if (bandMaxMag[b] > meanFrameMag * 1.35 && bandMaxFreq[b] > 0) {
+        // Semitone-quantized frequency bin so MP3/FLAC/resampling jitter stays stable
+        const qMidi = Math.max(0, Math.min(127, Math.round(69 + 12 * Math.log2(bandMaxFreq[b] / 440))));
+        frameStars.push(qMidi);
+      }
+    }
+    constellationPeaks.push(frameStars);
 
     const centroidHz = Math.max(80, weightedFreq / totalMag);
     const logCentroid = Math.log(centroidHz);
@@ -356,6 +388,29 @@ export function runDSPAnalysis(payload: DSPAnalysisPayload): DSPResult {
   const harmonic = clamp01(1 - flatness * 1.45);
   const valence = clamp01(0.5 + K * kappa * 0.22 + (harmonic - 0.5) * 0.24 - flatness * 0.32);
 
+  // Build compact Shazam-style combinatorial constellation fingerprint: (f1, f2, dt)
+  const pairSet = new Set<number>();
+  for (let i = 0; i < constellationPeaks.length; i++) {
+    const anchors = constellationPeaks[i];
+    for (let a = 0; a < anchors.length; a++) {
+      const f1 = anchors[a];
+      let paired = 0;
+      for (let dt = 1; dt <= 4 && i + dt < constellationPeaks.length && paired < 3; dt++) {
+        const targets = constellationPeaks[i + dt];
+        for (let t = 0; t < targets.length && paired < 3; t++) {
+          const f2 = targets[t];
+          // Pack (f1:7b, f2:7b, dt:4b) into one compact integer hash
+          pairSet.add((f1 << 11) | (f2 << 4) | dt);
+          paired++;
+        }
+      }
+    }
+  }
+  const fingerprint = Array.from(pairSet)
+    .sort((x, y) => x - y)
+    .map((v) => v.toString(36))
+    .join('.');
+
   return {
     seed,
     bpm,
@@ -375,6 +430,7 @@ export function runDSPAnalysis(payload: DSPAnalysisPayload): DSPResult {
     kappa,
     valence,
     arousal,
+    fingerprint,
     segmentFrames,
   };
 }

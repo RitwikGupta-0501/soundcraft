@@ -124,6 +124,8 @@ export async function compileWorldSpec(input: CompileSpecInput): Promise<WorldSp
   const dsp = await computeDSP(buffer);
   const hashInput = isPreview
     ? `preview:${artist}:${title}:${Math.round(duration)}`
+    : dsp.fingerprint
+    ? `fp:${dsp.fingerprint}`
     : buffer.getChannelData(0).slice(0, 65536).buffer;
   const seed = await sha256Hex(hashInput);
 
