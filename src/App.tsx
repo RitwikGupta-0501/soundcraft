@@ -316,9 +316,10 @@ export function App() {
         statusMessage={analysis.statusMessage}
       />
 
-      {/* Persistent Song Title + Artist — Beat 2 glides dead-center -> top-left */}
+      {/* Persistent Song Title + Artist — Beat 3 fades in cleanly, then Act 2->3 glides center -> top-left */}
       {(analysis.isAnalyzing || isRevealing || showWorld) && (
         <div
+          className={analysis.isAnalyzing ? 'nc-genesis-title-enter' : undefined}
           style={{
             position: 'fixed',
             zIndex: 14,
