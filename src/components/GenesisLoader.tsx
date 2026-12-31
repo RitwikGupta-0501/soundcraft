@@ -60,9 +60,9 @@ export function GenesisLoader({
         <div className="nc-genesis-rule" />
       </main>
 
-      {/* Anchored bottom pill (no jumping, no pulsing dot) — shows clean generation text */}
+      {/* Anchored bottom pill — fades in calmly after Act I finishes exiting */}
       {visible && !draining && (
-        <div className="nc-player-wrap">
+        <div className="nc-player-wrap nc-fade-pill">
           <div className="nc-player-bar loading nc-loading-pill">
             <span className="nc-loading-text">{label}</span>
           </div>
