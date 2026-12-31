@@ -80,7 +80,7 @@ html, body, #root {
   height: 100%;
   object-fit: cover;
   opacity: 0.52;
-  transition: opacity 850ms ease, transform 1200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 1000ms ease, transform 1300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .nc-shared-backdrop.dimmed .nc-backdrop-img {
@@ -106,7 +106,7 @@ html, body, #root {
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
-/* Transparent Act layers floating over the single persistent backdrop */
+/* Transparent Act layers floating over the single persistent backdrop (no transform drift!) */
 .nc-screen {
   position: absolute;
   inset: 0;
@@ -119,20 +119,17 @@ html, body, #root {
   opacity: 1;
   visibility: visible;
   transition:
-    opacity 540ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 640ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 780ms cubic-bezier(0.22, 1, 0.36, 1),
     visibility 0s linear 0s;
 }
 
 .nc-screen-exit {
   opacity: 0;
-  transform: translateY(-6px);
   pointer-events: none;
   visibility: hidden;
   transition:
-    opacity 560ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 560ms cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s linear 560ms;
+    opacity 780ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 780ms;
 }
 
 /* Brand Header */
@@ -887,22 +884,16 @@ html, body, #root {
 
 /* Act III Player Bar morph-in from Act II minimal loading pill */
 /* Smooth Act I -> Act II morph & fade entrances */
-@keyframes ncFadeLift {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+@keyframes ncPureFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .nc-fade-lift {
-  animation: ncFadeLift 680ms cubic-bezier(0.22, 1, 0.36, 1) 460ms both;
+  animation: ncPureFadeIn 800ms cubic-bezier(0.22, 1, 0.36, 1) 650ms both;
 }
 
-/* Shared Search -> Loading Pill downward glide (exact anchor to bottom: 28px) */
+/* Shared Search -> Loading Pill downward glide (unhurried, smooth anchor to bottom: 28px) */
 @keyframes ncSearchToPill {
   from {
     transform: translateY(-28vh) scaleX(1.18);
@@ -917,7 +908,7 @@ html, body, #root {
 }
 
 .nc-search-glide-pill {
-  animation: ncSearchToPill 720ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: ncSearchToPill 980ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .nc-fade-pill {
