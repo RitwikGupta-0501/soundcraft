@@ -95,11 +95,19 @@ export function App() {
   const showLanding = !analysis.isAnalyzing && (analysis.pipelineStage === 'idle' || !analysis.currentWorld);
   const showGenesis = analysis.isAnalyzing;
   const showWorld = !analysis.isAnalyzing && analysis.pipelineStage === 'done' && Boolean(analysis.currentWorld);
+  const showBackdrop = showLanding || showGenesis;
 
   return (
     <div className="nc-app" onDragOver={(e) => e.preventDefault()} onDrop={handleDrop}>
       {/* Live Full-Bleed Three.js Diorama Canvas */}
       <div ref={canvasHostRef} className="nc-canvas-host" />
+
+      {/* Single persistent backdrop shared by Act I & Act II — eliminates flash on transition */}
+      <div className={`nc-shared-backdrop ${showBackdrop ? '' : 'hidden'} ${showGenesis ? 'dimmed' : ''}`}>
+        <img src="/exploration_a_backdrop.jpg" alt="" aria-hidden="true" className="nc-backdrop-img" />
+        <div className="nc-backdrop" />
+        <div className="nc-grain" />
+      </div>
 
       {/* Act I — Nocturnal Cinema Landing */}
       <LandingScreen

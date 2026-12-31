@@ -58,6 +58,7 @@ export class SoundcraftEngine {
   private viewMode: ViewMode = '2.5d';
   private reducedMotion = false;
   private revealProgress = 1;
+  private terrainChunks: Array<{ mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; delay: number }> = [];
   private rafId: number | null = null;
   private disposed = false;
 
@@ -272,6 +273,7 @@ export class SoundcraftEngine {
     this.heroCores = [];
     this.regionAnchors = [];
     this.landmarkAnchors = [];
+    this.terrainChunks = [];
     this.pathCurve = null;
   }
 
@@ -298,15 +300,10 @@ export class SoundcraftEngine {
     this.ambientLight.groundColor.copy(new THREE.Color(palette.strataDeep)).lerp(new THREE.Color('#64748b'), 0.45);
     this.ambientLight.intensity = 0.92 + spec.global.B * 0.2;
 
-    // 1. Terrain mesh with OKLCH vertex colors
-    const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, res - 1, res - 1);
-    geo.rotateX(-Math.PI / 2);
-    const posAttr = geo.attributes.position as THREE.BufferAttribute;
+    // 1. Terrain split into 4x4 (16) seamless square chunks that fade & rise into view
     const texData = new Uint8Array(res * res * 4);
-
-    for (let i = 0; i < posAttr.count; i++) {
+    for (let i = 0; i < res * res; i++) {
       const hv = heights[i];
-      posAttr.setY(i, Math.max(SLAB_BASE_Y + 0.3, this.toWorldY(hv, waterLevel)));
       const b = Math.max(0, Math.min(255, Math.round(Math.max(0, Math.min(1, hv)) * 255)));
       texData[i * 4] = b;
       texData[i * 4 + 1] = b;
@@ -314,19 +311,69 @@ export class SoundcraftEngine {
       texData[i * 4 + 3] = 255;
     }
 
-    geo.setAttribute('color', new THREE.BufferAttribute(world.colors, 3));
-    geo.computeVertexNormals();
-    const terrainMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.88,
-      metalness: 0.04,
-      flatShading: true,
-      side: THREE.DoubleSide,
-    });
-    const terrainMesh = new THREE.Mesh(geo, terrainMat);
-    terrainMesh.receiveShadow = true;
-    terrainMesh.castShadow = true;
-    this.worldGroup.add(terrainMesh);
+    const chunkGrid = 4;
+    const cellStep = (res - 1) / chunkGrid;
+    const worldChunk = WORLD_SIZE / chunkGrid;
+    const halfWorld = WORLD_SIZE / 2;
+
+    // Deterministic organic stagger order so chunks materialize across the island
+    for (let cz = 0; cz < chunkGrid; cz++) {
+      for (let cx = 0; cx < chunkGrid; cx++) {
+        const i0 = Math.floor(cx * cellStep);
+        const i1 = cx === chunkGrid - 1 ? res - 1 : Math.floor((cx + 1) * cellStep);
+        const j0 = Math.floor(cz * cellStep);
+        const j1 = cz === chunkGrid - 1 ? res - 1 : Math.floor((cz + 1) * cellStep);
+        const segX = Math.max(1, i1 - i0);
+        const segZ = Math.max(1, j1 - j0);
+
+        const cGeo = new THREE.PlaneGeometry(worldChunk, worldChunk, segX, segZ);
+        cGeo.rotateX(-Math.PI / 2);
+        const pos = cGeo.attributes.position as THREE.BufferAttribute;
+        const cColors = new Float32Array(pos.count * 3);
+
+        for (let lj = 0; lj <= segZ; lj++) {
+          const gj = j0 + lj;
+          for (let li = 0; li <= segX; li++) {
+            const gi = i0 + li;
+            const vIdx = lj * (segX + 1) + li;
+            const hIdx = gj * res + gi;
+            const hv = heights[hIdx];
+            pos.setY(vIdx, Math.max(SLAB_BASE_Y + 0.3, this.toWorldY(hv, waterLevel)));
+            cColors[vIdx * 3] = world.colors[hIdx * 3];
+            cColors[vIdx * 3 + 1] = world.colors[hIdx * 3 + 1];
+            cColors[vIdx * 3 + 2] = world.colors[hIdx * 3 + 2];
+          }
+        }
+
+        cGeo.setAttribute('color', new THREE.BufferAttribute(cColors, 3));
+        cGeo.computeVertexNormals();
+
+        const cMat = new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.88,
+          metalness: 0.04,
+          flatShading: true,
+          side: THREE.DoubleSide,
+          transparent: !this.reducedMotion,
+          opacity: this.reducedMotion ? 1 : 0,
+        });
+
+        const mesh = new THREE.Mesh(cGeo, cMat);
+        mesh.position.set(
+          -halfWorld + worldChunk * (cx + 0.5),
+          this.reducedMotion ? 0 : -1.8,
+          -halfWorld + worldChunk * (cz + 0.5)
+        );
+        mesh.receiveShadow = true;
+        mesh.castShadow = true;
+        this.worldGroup.add(mesh);
+
+        const dist = Math.hypot(cx - 1.5, cz - 1.5) / 2.15;
+        const jitter = ((cx * 7 + cz * 13) % 7) / 7;
+        const delay = Math.min(0.68, dist * 0.42 + jitter * 0.26);
+        this.terrainChunks.push({ mesh, mat: cMat, delay });
+      }
+    }
 
     // Heightmap texture for shoreline foam shader
     const heightTex = new THREE.DataTexture(texData, res, res, THREE.RGBAFormat);
@@ -443,13 +490,8 @@ export class SoundcraftEngine {
 
     this.renderer.shadowMap.needsUpdate = true;
     this.revealProgress = this.reducedMotion ? 1 : 0;
-    if (!this.reducedMotion) {
-      this.worldGroup.position.y = -4.5;
-      this.worldGroup.scale.set(0.96, 0.25, 0.96);
-    } else {
-      this.worldGroup.position.y = 0;
-      this.worldGroup.scale.set(1, 1, 1);
-    }
+    this.worldGroup.position.y = 0;
+    this.worldGroup.scale.set(1, 1, 1);
     this.projectLabels(true);
   }
 
@@ -749,12 +791,20 @@ export class SoundcraftEngine {
 
     this.clockTime += dt * (this.reducedMotion ? 0.5 : 1 + loud * 0.4);
 
-    // Smooth land-rising reveal animation when a new world loads
+    // Chunked fade-in + lift reveal across the 16 terrain tiles
     if (this.revealProgress < 1) {
-      this.revealProgress = Math.min(1, this.revealProgress + dt * 0.72);
-      const ease = 1 - Math.pow(1 - this.revealProgress, 3);
-      this.worldGroup.position.y = -4.5 * (1 - ease);
-      this.worldGroup.scale.set(0.96 + 0.04 * ease, 0.25 + 0.75 * ease, 0.96 + 0.04 * ease);
+      this.revealProgress = Math.min(1, this.revealProgress + dt * 0.46);
+      for (const chunk of this.terrainChunks) {
+        const local = Math.max(0, Math.min(1, (this.revealProgress - chunk.delay) / 0.32));
+        const ease = 1 - Math.pow(1 - local, 3);
+        chunk.mat.opacity = ease;
+        chunk.mesh.position.y = -1.8 * (1 - ease);
+        if (local >= 1 && chunk.mat.transparent) {
+          chunk.mat.transparent = false;
+          chunk.mat.depthWrite = true;
+          chunk.mat.needsUpdate = true;
+        }
+      }
     }
 
     if (this.autoOrbit && !this.reducedMotion && this.viewMode === '2.5d') {

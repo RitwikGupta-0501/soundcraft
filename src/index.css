@@ -15,7 +15,6 @@
   --nc-tertiary: #afd2ff;
   --nc-outline: #9d8f7c;
   --nc-outline-variant: #504535;
-  --nc-scrim: #000000;
 
   --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
   --font-body: 'Raleway', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -32,7 +31,7 @@ html, body, #root {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--nc-surface);
+  background: var(--nc-bg);
   color: var(--nc-cream);
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
@@ -59,38 +58,55 @@ html, body, #root {
   z-index: 1;
 }
 
-/* Shared Nocturnal Cinema Atmospheric Backdrop */
+/* Single persistent backdrop layer shared by Act I & Act II (eliminates crossfade flash!) */
+.nc-shared-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: var(--nc-surface);
+  opacity: 1;
+  transition: opacity 900ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nc-shared-backdrop.hidden {
+  opacity: 0;
+}
+
 .nc-backdrop-img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.55;
-  pointer-events: none;
+  opacity: 0.52;
+  transition: opacity 850ms ease, transform 1200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nc-shared-backdrop.dimmed .nc-backdrop-img {
+  opacity: 0.32;
+  transform: scale(1.03);
 }
 
 .nc-backdrop {
   position: absolute;
   inset: 0;
-  pointer-events: none;
   background: linear-gradient(
     180deg,
     rgba(18, 13, 7, 0.88) 0%,
     rgba(23, 19, 11, 0.52) 50%,
-    rgba(18, 13, 7, 0.92) 100%
+    rgba(18, 13, 7, 0.94) 100%
   );
 }
 
 .nc-grain {
   position: absolute;
   inset: 0;
-  pointer-events: none;
   opacity: 0.045;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
-/* Act layers */
+/* Transparent Act layers floating over the single persistent backdrop */
 .nc-screen {
   position: absolute;
   inset: 0;
@@ -99,15 +115,14 @@ html, body, #root {
   flex-direction: column;
   justify-content: space-between;
   padding: 28px 44px;
-  background: var(--nc-surface);
-  transition: opacity 720ms cubic-bezier(0.22, 1, 0.36, 1), transform 820ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: transparent;
+  transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .nc-screen-exit {
   opacity: 0;
   pointer-events: none;
   visibility: hidden;
-  transform: scale(0.985);
 }
 
 /* Brand Header */
@@ -157,10 +172,10 @@ html, body, #root {
   pointer-events: none;
   z-index: 14;
   transition:
-    opacity 720ms ease,
-    top 1050ms cubic-bezier(0.19, 1, 0.22, 1),
-    transform 1050ms cubic-bezier(0.19, 1, 0.22, 1),
-    color 750ms ease;
+    opacity 680ms ease,
+    top 1000ms cubic-bezier(0.19, 1, 0.22, 1),
+    transform 1000ms cubic-bezier(0.19, 1, 0.22, 1),
+    color 720ms ease;
 }
 
 .nc-prologue.center {
@@ -184,7 +199,7 @@ html, body, #root {
   background: var(--nc-outline-variant);
   transform: translateX(-50%);
   opacity: 0;
-  transition: opacity 700ms ease 250ms;
+  transition: opacity 650ms ease 220ms;
   pointer-events: none;
   z-index: 14;
 }
@@ -206,7 +221,7 @@ html, body, #root {
   opacity: 0;
   transform: translateY(22px);
   pointer-events: none;
-  transition: opacity 720ms ease 220ms, transform 900ms cubic-bezier(0.16, 1, 0.3, 1) 220ms;
+  transition: opacity 680ms ease 180ms, transform 850ms cubic-bezier(0.16, 1, 0.3, 1) 180ms;
 }
 
 .nc-landing-main.visible {
@@ -261,7 +276,7 @@ html, body, #root {
   padding: 8px 8px 8px 20px;
   backdrop-filter: blur(18px);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
-  transition: border-color 220ms ease, box-shadow 220ms ease;
+  transition: border-color 220ms ease, box-shadow 220ms ease, transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .nc-search-capsule:focus-within {
@@ -320,7 +335,7 @@ html, body, #root {
   backdrop-filter: blur(22px);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.62);
   text-align: left;
-  max-height: 280px;
+  max-height: 290px;
   overflow-y: auto;
   z-index: 30;
 }
@@ -331,7 +346,7 @@ html, body, #root {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 9px 12px;
   border-radius: 10px;
   border: 0;
   background: transparent;
@@ -434,131 +449,213 @@ html, body, #root {
   color: var(--nc-primary);
 }
 
-/* Act II: Genesis Loading */
-.nc-song-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: var(--nc-surface-container);
-  border: 1px solid var(--nc-outline-variant);
-  font-size: 12px;
-  color: var(--nc-cream);
-}
-
-.nc-genesis-main {
-  position: relative;
-  z-index: 5;
+/* ==================== ACT II: EDITORIAL MINIMAL GENESIS ==================== */
+.nc-genesis-center {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 32px;
+  text-align: center;
+  gap: 14px;
+  padding-bottom: 56px;
 }
 
-.nc-sculpture {
-  position: relative;
-  width: 240px;
-  height: 240px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.nc-sculpture svg {
-  width: 100%;
-  height: 100%;
-}
-
-.nc-sculpture-spin {
-  transform-origin: 160px 160px;
-  animation: ncSpinSlow 24s linear infinite;
-}
-
-.nc-wave-a {
-  animation: ncWaveFloat 3.4s ease-in-out infinite;
-}
-
-.nc-wave-b {
-  animation: ncWaveFloat 4.2s ease-in-out 0.4s infinite;
-}
-
-.nc-wave-c {
-  animation: ncWaveFloat 5.0s ease-in-out 0.8s infinite;
-}
-
-@keyframes ncSpinSlow {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-@keyframes ncWaveFloat {
-  0%, 100% { transform: translateY(-4px); opacity: 0.72; }
-  50% { transform: translateY(5px); opacity: 1; }
-}
-
-.nc-sculpture-center {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.nc-genesis-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
   color: var(--nc-primary);
+  opacity: 0.85;
 }
 
-.nc-stage-list {
-  width: 100%;
-  max-width: 620px;
+.nc-genesis-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 400;
+  font-size: clamp(30px, 4vw, 48px);
+  line-height: 1.15;
+  color: var(--nc-cream);
+  text-shadow: 0 10px 40px rgba(0, 0, 0, 0.7);
+}
+
+.nc-genesis-artist {
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  color: var(--nc-sand);
+  opacity: 0.82;
+}
+
+/* Morphed Shared Bottom Capsule (exact same geometry/position as Player Bar!) */
+.nc-player-wrap {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 28px;
+  display: flex;
+  justify-content: center;
+  padding: 0 20px;
+  z-index: 16;
+  pointer-events: none;
+}
+
+.nc-player-bar {
+  pointer-events: auto;
+  width: min(760px, 100%);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 20px 10px 12px;
+  border-radius: 999px;
+  background: rgba(36, 31, 23, 0.88);
+  border: 1px solid var(--nc-outline-variant);
+  backdrop-filter: blur(22px);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.6);
+  transition: transform 680ms cubic-bezier(0.19, 1, 0.22, 1), opacity 420ms ease, border-color 320ms ease;
+}
+
+.nc-player-bar.loading {
+  border-color: rgba(255, 198, 101, 0.42);
+}
+
+.nc-morph-from-center {
+  animation: ncCapsuleGlide 620ms cubic-bezier(0.19, 1, 0.22, 1) forwards;
+}
+
+@keyframes ncCapsuleGlide {
+  from {
+    transform: translateY(-34vh) scaleX(0.84);
+    opacity: 0.92;
+  }
+  to {
+    transform: translateY(0) scaleX(1);
+    opacity: 1;
+  }
+}
+
+.nc-play-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--nc-primary);
+  color: var(--nc-on-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 180ms ease, transform 180ms ease;
+}
+
+.nc-play-btn:hover {
+  background: var(--nc-secondary);
+  transform: scale(1.04);
+}
+
+.nc-timeline-col {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
 }
 
-.nc-stage-card {
+.nc-timeline-track {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--nc-surface-highest);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  overflow: visible;
+}
+
+.nc-timeline-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--nc-primary-deep), var(--nc-primary));
+  transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nc-loading-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.nc-loading-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 240, 200, 0.5), transparent);
+  animation: ncShimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes ncShimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+
+.nc-section-dot {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--nc-sand);
+  opacity: 0.65;
+  border: 1px solid var(--nc-surface);
+  transition: transform 160ms ease, background 160ms ease;
+}
+
+.nc-section-dot.active {
+  width: 10px;
+  height: 10px;
+  background: var(--nc-primary);
+  opacity: 1;
+}
+
+.nc-section-labels {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 14px 20px;
-  border-radius: 12px;
-  background: var(--nc-bg);
-  border: 1px solid rgba(80, 69, 53, 0.5);
-  color: var(--nc-sand);
-  transition: all 340ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.nc-stage-card.active {
-  background: var(--nc-surface-container);
-  border-color: var(--nc-primary);
-  color: var(--nc-cream);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
-}
-
-.nc-stage-card.done {
-  background: var(--nc-surface-low);
-  border-color: rgba(80, 69, 53, 0.7);
-  color: var(--nc-sand);
-}
-
-.nc-stage-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 15px;
-}
-
-.nc-stage-meta {
-  font-family: var(--font-mono);
+  gap: 8px;
   font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
+  color: var(--nc-sand);
+  opacity: 0.72;
 }
 
-.nc-stage-card.active .nc-stage-meta {
+.nc-section-label-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font-family: var(--font-body);
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nc-section-label-btn.active {
   color: var(--nc-primary);
+  font-weight: 500;
+}
+
+.nc-timestamp {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--nc-cream);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* Act III: Full-Bleed World Overlay */
@@ -646,7 +743,7 @@ html, body, #root {
   color: var(--nc-primary);
 }
 
-/* Settings Popover (Optional Gemini API Key only) */
+/* Settings Popover */
 .nc-settings-popover {
   position: fixed;
   top: 84px;
@@ -712,135 +809,6 @@ html, body, #root {
   justify-content: space-between;
   font-size: 13px;
   color: var(--nc-cream);
-}
-
-/* Bottom Floating Player Bar */
-.nc-player-wrap {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 28px;
-  display: flex;
-  justify-content: center;
-  padding: 0 20px;
-  z-index: 12;
-  pointer-events: none;
-}
-
-.nc-player-bar {
-  pointer-events: auto;
-  width: min(760px, 100%);
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 10px 20px 10px 12px;
-  border-radius: 999px;
-  background: rgba(36, 31, 23, 0.82);
-  border: 1px solid var(--nc-outline-variant);
-  backdrop-filter: blur(22px);
-  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.58);
-}
-
-.nc-play-btn {
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
-  border: 0;
-  background: var(--nc-primary);
-  color: var(--nc-on-primary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background 180ms ease, transform 180ms ease;
-}
-
-.nc-play-btn:hover {
-  background: var(--nc-secondary);
-  transform: scale(1.04);
-}
-
-.nc-timeline-col {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.nc-timeline-track {
-  position: relative;
-  width: 100%;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--nc-surface-highest);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-}
-
-.nc-timeline-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--nc-primary);
-}
-
-.nc-section-dot {
-  position: absolute;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--nc-sand);
-  opacity: 0.65;
-  border: 1px solid var(--nc-surface);
-  transition: transform 160ms ease, background 160ms ease;
-}
-
-.nc-section-dot.active {
-  width: 10px;
-  height: 10px;
-  background: var(--nc-primary);
-  opacity: 1;
-}
-
-.nc-section-labels {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--nc-sand);
-  opacity: 0.72;
-}
-
-.nc-section-label-btn {
-  background: none;
-  border: 0;
-  padding: 0;
-  color: inherit;
-  font-family: var(--font-body);
-  font-size: 11px;
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.nc-section-label-btn.active {
-  color: var(--nc-primary);
-  font-weight: 500;
-}
-
-.nc-timestamp {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--nc-cream);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  flex-shrink: 0;
 }
 
 /* Notes & Attribution Modal */
