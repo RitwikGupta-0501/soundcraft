@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Camera,
   Github,
+  Menu,
   Pause,
   Play,
   Plus,
@@ -59,6 +60,7 @@ export function WorldChrome({
   onSeek,
 }: WorldChromeProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const safeDur = Math.max(1, duration || world.spec.duration || 1);
   const pct = Math.max(0, Math.min(100, (currentTime / safeDur) * 100));
@@ -74,10 +76,11 @@ export function WorldChrome({
       <div className="nc-scrim-top" />
       <div className="nc-scrim-bottom" />
 
-      {/* Top Floating Overlay: Quiet Icon Actions (Song title/artist is rendered persistently by App for seamless Act 2->3 glide!) */}
+      {/* Top Floating Overlay: Quiet Icon Actions on desktop, clean Hamburger Menu on mobile */}
       <div style={{ opacity: showChrome ? 1 : 0, transition: 'opacity 520ms cubic-bezier(0.22, 1, 0.36, 1)', pointerEvents: 'none' }}>
         <header className="nc-world-header" style={{ justifyContent: 'flex-end' }}>
-          <nav className="nc-icon-dock" aria-label="World controls">
+          {/* Desktop 5-button dock */}
+          <nav className="nc-icon-dock nc-desktop-dock" aria-label="World controls">
             <button type="button" className="nc-dock-btn" data-tooltip="New Song" aria-label="New Song" onClick={onNewSong}>
               <Plus size={18} />
             </button>
@@ -119,8 +122,86 @@ export function WorldChrome({
               <Github size={17} />
             </a>
           </nav>
+
+          {/* Mobile compact hamburger trigger */}
+          <button
+            type="button"
+            className="nc-icon-dock nc-mobile-menu-btn"
+            aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={mobileMenuOpen}
+            onClick={() => {
+              setMobileMenuOpen((o) => !o);
+              setSettingsOpen(false);
+            }}
+          >
+            <span className="nc-dock-btn">
+              {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+            </span>
+          </button>
         </header>
       </div>
+
+      {/* Mobile Hamburger Controls Sheet */}
+      {mobileMenuOpen && (
+        <nav className="nc-mobile-menu" aria-label="Mobile world controls">
+          <button
+            type="button"
+            className="nc-mobile-menu-item"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              onNewSong();
+            }}
+          >
+            <Plus size={16} />
+            <span>New Song</span>
+          </button>
+          <button
+            type="button"
+            className="nc-mobile-menu-item"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              onToggleViewMode();
+            }}
+          >
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, width: 16, textAlign: 'center' }}>
+              {viewMode === '2d' ? '2D' : '3D'}
+            </span>
+            <span>{viewMode === '2.5d' ? 'Switch to 2D' : 'Switch to 3D'}</span>
+          </button>
+          <button
+            type="button"
+            className="nc-mobile-menu-item"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              onExportPoster();
+            }}
+          >
+            <Camera size={16} />
+            <span>Save Polaroid</span>
+          </button>
+          <button
+            type="button"
+            className="nc-mobile-menu-item"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setSettingsOpen(true);
+            }}
+          >
+            <SlidersHorizontal size={16} />
+            <span>Settings</span>
+          </button>
+          <a
+            href="https://github.com/RitwikGupta-0501/soundcraft"
+            target="_blank"
+            rel="noreferrer"
+            className="nc-mobile-menu-item"
+            onClick={() => setMobileMenuOpen(false)}
+          >
+            <Github size={16} />
+            <span>GitHub</span>
+          </a>
+        </nav>
+      )}
 
       {/* Clean Optional Settings Popover */}
       {settingsOpen && (

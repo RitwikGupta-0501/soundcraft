@@ -831,36 +831,90 @@ html, body, #root {
   max-width: 100%;
 }
 
-@media (max-width: 720px) and (orientation: portrait) {
+/* Mobile hamburger menu (hidden on desktop) */
+.nc-mobile-menu-btn {
+  display: none;
+  border: 1px solid var(--nc-outline-variant);
+  cursor: pointer;
+}
+
+.nc-mobile-menu {
+  position: fixed;
+  top: 66px;
+  right: 16px;
+  min-width: 196px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(36, 31, 23, 0.96);
+  border: 1px solid var(--nc-outline-variant);
+  backdrop-filter: blur(22px);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.65);
+  z-index: 26;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: ncPopIn 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.nc-mobile-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--nc-cream);
+  font-family: var(--font-body);
+  font-size: 14px;
+  text-decoration: none;
+  cursor: pointer;
+  text-align: left;
+  transition: background 150ms ease, color 150ms ease;
+}
+
+.nc-mobile-menu-item:hover,
+.nc-mobile-menu-item:active {
+  background: var(--nc-surface-high);
+  color: var(--nc-primary);
+}
+
+@media (max-width: 720px) {
+  .nc-desktop-dock {
+    display: none;
+  }
+  .nc-mobile-menu-btn {
+    display: inline-flex;
+  }
   .nc-world-header {
-    left: 0;
-    right: 0;
-    top: auto;
-    bottom: calc(max(20px, env(safe-area-inset-bottom, 20px)) + 64px);
-    justify-content: center;
+    left: 16px;
+    right: 16px;
+    top: max(16px, env(safe-area-inset-top, 16px));
+    bottom: auto;
   }
   .nc-persistent-title.docked {
     left: 16px;
-    right: 16px;
+    right: 72px;
     top: max(18px, env(safe-area-inset-top, 18px));
-    max-width: none;
-    align-items: center;
-    text-align: center;
+    max-width: calc(100vw - 88px);
+    align-items: flex-start;
+    text-align: left;
   }
   .nc-persistent-title.docked h1 {
     font-size: 22px;
-    white-space: normal;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .nc-settings-popover {
     right: 16px;
     left: 16px;
-    top: auto;
-    bottom: calc(max(20px, env(safe-area-inset-bottom, 20px)) + 122px);
+    top: 66px;
+    bottom: auto;
     width: auto;
   }
-}
-
-@media (max-width: 720px) {
   .nc-screen {
     padding: 18px 16px max(18px, env(safe-area-inset-bottom, 18px));
   }
