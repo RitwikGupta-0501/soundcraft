@@ -17,6 +17,8 @@ export function App() {
   const [reducedMotion, setReducedMotion] = useState(false);
   const [activeSection, setActiveSection] = useState<SectionType | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [drainProgress, setDrainProgress] = useState(0);
+  const [draining, setDraining] = useState(false);
 
   const player = useAudioPlayer();
 
@@ -92,10 +94,44 @@ export function App() {
     if (f) void analysis.uploadFile(f);
   };
 
-  const showLanding = !analysis.isAnalyzing && (analysis.pipelineStage === 'idle' || !analysis.currentWorld);
-  const showGenesis = analysis.isAnalyzing;
-  const showWorld = !analysis.isAnalyzing && analysis.pipelineStage === 'done' && Boolean(analysis.currentWorld);
+  const showLanding = !analysis.isAnalyzing && !draining && (analysis.pipelineStage === 'idle' || !analysis.currentWorld);
+  const showGenesis = analysis.isAnalyzing || draining;
+  const showWorld = !analysis.isAnalyzing && !draining && analysis.pipelineStage === 'done' && Boolean(analysis.currentWorld);
   const showBackdrop = showLanding || showGenesis;
+
+  // Trigger smooth liquid-prism drain reveal whenever a newly generated world finishes
+  const prevStageRef = useRef(analysis.pipelineStage);
+  useEffect(() => {
+    const prev = prevStageRef.current;
+    prevStageRef.current = analysis.pipelineStage;
+    if (prev !== 'done' && analysis.pipelineStage === 'done' && analysis.currentWorld) {
+      if (reducedMotion) {
+        setDraining(false);
+        setDrainProgress(1);
+        return;
+      }
+      setDraining(true);
+      setDrainProgress(0);
+      const start = performance.now();
+      const dur = 1250;
+      let raf = 0;
+      const step = (now: number) => {
+        const p = Math.min(1, (now - start) / dur);
+        setDrainProgress(1 - Math.pow(1 - p, 2.2));
+        if (p < 1) {
+          raf = requestAnimationFrame(step);
+        } else {
+          setDraining(false);
+        }
+      };
+      raf = requestAnimationFrame(step);
+      return () => cancelAnimationFrame(raf);
+    }
+    if (analysis.pipelineStage === 'idle') {
+      setDraining(false);
+      setDrainProgress(0);
+    }
+  }, [analysis.pipelineStage, analysis.currentWorld, reducedMotion]);
 
   return (
     <div className="nc-app" onDragOver={(e) => e.preventDefault()} onDrop={handleDrop}>
@@ -117,9 +153,11 @@ export function App() {
         onOpenNotes={() => setNotesOpen(true)}
       />
 
-      {/* Act II — Genesis Loading */}
+      {/* Act II — Liquid Prism Cube Loader & Drain Reveal */}
       <GenesisLoader
         visible={showGenesis}
+        draining={draining}
+        drainProgress={drainProgress}
         trackTitle={analysis.trackTitle}
         artist={analysis.artist}
         stage={analysis.pipelineStage}
