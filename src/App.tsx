@@ -247,17 +247,16 @@ export function App() {
     }
   }, [analysis.pipelineStage, analysis.currentWorld, reducedMotion]);
 
-  // Exact 5-beat Act 2 -> Act 3 sequence:
+  // Exact sequenced Act 2 -> Act 3 choreography:
   //   Beat 1 (0.00 -> 0.16): Soundcraft logo fades out (handled in GenesisLoader)
   //   Beat 2 (0.16 -> 0.42): Center song title & artist glide to top-left
-  //   Beat 3 (0.42 -> 0.64): Top-right controls + bottom-right hint fade in while bg shifts
-  //   Beat 4 (0.64 -> 0.80): Bottom loading pill morphs into full Player Bar
-  //   Beat 5 (0.80 -> 1.00): 3D diorama world fades in last
+  //   Beat 3 (0.42 -> 0.68): Top-right controls, bottom-right hint, playerbar morph & sky bg change together
+  //   Beat 4 (0.68 -> 1.00): 3D diorama world fades in last
   const titleMoved = showWorld || (isRevealing && drainProgress >= 0.16);
   const chromeIn = showWorld || (isRevealing && drainProgress >= 0.42);
-  const barMorphed = showWorld || (isRevealing && drainProgress >= 0.64);
-  const bgFade = showWorld ? 0 : isRevealing ? Math.max(0, 1 - Math.max(0, (drainProgress - 0.42) / 0.22)) : 1;
-  const worldFade = showWorld ? 1 : isRevealing ? Math.max(0, Math.min(1, (drainProgress - 0.8) / 0.2)) : 0;
+  const barMorphed = showWorld || (isRevealing && drainProgress >= 0.42);
+  const bgFade = showWorld ? 0 : isRevealing ? Math.max(0, 1 - Math.max(0, (drainProgress - 0.42) / 0.26)) : 1;
+  const worldFade = showWorld ? 1 : isRevealing ? Math.max(0, Math.min(1, (drainProgress - 0.68) / 0.32)) : 0;
   const worldEase = 1 - Math.pow(1 - worldFade, 2.2);
   const showWorldUI = showWorld || isRevealing;
   const loadingPillLabel =
