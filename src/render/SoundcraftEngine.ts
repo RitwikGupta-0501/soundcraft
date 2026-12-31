@@ -57,6 +57,7 @@ export class SoundcraftEngine {
 
   private viewMode: ViewMode = '2.5d';
   private reducedMotion = false;
+  private revealProgress = 1;
   private rafId: number | null = null;
   private disposed = false;
 
@@ -441,6 +442,14 @@ export class SoundcraftEngine {
     this.buildParticles(world);
 
     this.renderer.shadowMap.needsUpdate = true;
+    this.revealProgress = this.reducedMotion ? 1 : 0;
+    if (!this.reducedMotion) {
+      this.worldGroup.position.y = -4.5;
+      this.worldGroup.scale.set(0.96, 0.25, 0.96);
+    } else {
+      this.worldGroup.position.y = 0;
+      this.worldGroup.scale.set(1, 1, 1);
+    }
     this.projectLabels(true);
   }
 
@@ -739,6 +748,14 @@ export class SoundcraftEngine {
     const pulse = !this.reducedMotion && playback.playing ? this.computeBeatPulse(playback.currentTime) : 0;
 
     this.clockTime += dt * (this.reducedMotion ? 0.5 : 1 + loud * 0.4);
+
+    // Smooth land-rising reveal animation when a new world loads
+    if (this.revealProgress < 1) {
+      this.revealProgress = Math.min(1, this.revealProgress + dt * 0.72);
+      const ease = 1 - Math.pow(1 - this.revealProgress, 3);
+      this.worldGroup.position.y = -4.5 * (1 - ease);
+      this.worldGroup.scale.set(0.96 + 0.04 * ease, 0.25 + 0.75 * ease, 0.96 + 0.04 * ease);
+    }
 
     if (this.autoOrbit && !this.reducedMotion && this.viewMode === '2.5d') {
       this.targetAzimuth += dt * 0.06;

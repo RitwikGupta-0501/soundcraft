@@ -1,37 +1,22 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Upload } from 'lucide-react';
 import { fetchPreviewAudioBuffer, SongSearchResult } from './audio/itunes';
-import { DebugGallery } from './components/DebugGallery';
-import { MapOverlays } from './components/MapOverlays';
-import { PlayerBar } from './components/PlayerBar';
-import { Sidebar } from './components/Sidebar';
-import { TopBar } from './components/TopBar';
+import { GenesisLoader } from './components/GenesisLoader';
+import { LandingScreen, NotesModal } from './components/LandingScreen';
+import { WorldChrome } from './components/WorldChrome';
 import { useAudioPlayer } from './hooks/useAudioPlayer';
 import { useSongAnalysis } from './hooks/useSongAnalysis';
-import { ProjectedLabel, SoundcraftEngine, ViewMode } from './render/SoundcraftEngine';
+import { SoundcraftEngine, ViewMode } from './render/SoundcraftEngine';
 import { SectionType } from './types/worldSpec';
 import { BuiltWorld } from './world/buildWorld';
 
 export function App() {
-  const isDebugGallery =
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('debug') === 'gallery';
-
-  if (isDebugGallery) return <DebugGallery />;
-  return <SoundcraftMain />;
-}
-
-function SoundcraftMain() {
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<SoundcraftEngine | null>(null);
 
   const [viewMode, setViewMode] = useState<ViewMode>('2.5d');
   const [reducedMotion, setReducedMotion] = useState(false);
-  const [fps, setFps] = useState(60);
-  const [azimuthRad, setAzimuthRad] = useState(Math.PI * 0.25);
   const [activeSection, setActiveSection] = useState<SectionType | null>(null);
-  const [showSidebar, setShowSidebar] = useState(true);
-  const [labels, setLabels] = useState<ProjectedLabel[]>([]);
+  const [notesOpen, setNotesOpen] = useState(false);
 
   const player = useAudioPlayer();
 
@@ -45,12 +30,8 @@ function SoundcraftMain() {
     decodeAudioFile: player.decodeAudioFile,
   });
 
-  const handleSelectSearchResult = useCallback(
+  const handleSelectSong = useCallback(
     async (song: SongSearchResult) => {
-      if (analysis.generationMode === 'llm-only') {
-        await analysis.generateLLMOnlyWorld(song.title, song.artist, song.fullDurationSec);
-        return;
-      }
       try {
         const buf = await fetchPreviewAudioBuffer(song.previewUrl, player.decodeArrayBuffer);
         await analysis.loadAudioBuffer(buf, song.title, song.artist, song.fullDurationSec);
@@ -71,9 +52,6 @@ function SoundcraftMain() {
         return { currentTime: frame.currentTime, duration: frame.duration, playing: frame.playing };
       },
       {
-        onFPS: setFps,
-        onLabelsProjected: setLabels,
-        onAzimuthChange: setAzimuthRad,
         onActiveSectionChange: setActiveSection,
       }
     );
@@ -84,9 +62,10 @@ function SoundcraftMain() {
     };
   }, [player.getLiveFrame]);
 
-  const handleViewModeChange = (mode: ViewMode) => {
-    setViewMode(mode);
-    engineRef.current?.setViewMode(mode);
+  const handleToggleViewMode = () => {
+    const next: ViewMode = viewMode === '2.5d' ? '2d' : '2.5d';
+    setViewMode(next);
+    engineRef.current?.setViewMode(next);
   };
 
   const handleToggleReducedMotion = () => {
@@ -111,91 +90,61 @@ function SoundcraftMain() {
     if (f) void analysis.uploadFile(f);
   };
 
-  const hasWorld = Boolean(analysis.currentWorld);
+  const showLanding = !analysis.isAnalyzing && (analysis.pipelineStage === 'idle' || !analysis.currentWorld);
+  const showGenesis = analysis.isAnalyzing;
+  const showWorld = !analysis.isAnalyzing && analysis.pipelineStage === 'done' && Boolean(analysis.currentWorld);
 
   return (
-    <div className="app-root" onDragOver={(e) => e.preventDefault()} onDrop={handleDrop}>
-      <div ref={canvasHostRef} className="canvas-host" />
+    <div className="nc-app" onDragOver={(e) => e.preventDefault()} onDrop={handleDrop}>
+      {/* Live Full-Bleed Three.js Diorama Canvas */}
+      <div ref={canvasHostRef} className="nc-canvas-host" />
 
-      <MapOverlays
-        labels={labels}
-        azimuthRad={azimuthRad}
-        hasWorld={hasWorld}
-        onSeek={(sec) => player.play(sec)}
-      />
-
-      {!hasWorld && !analysis.isAnalyzing && (
-        <label className="glass-card empty-state-card">
-          <Upload size={22} color="#38bdf8" />
-          <div style={{ fontSize: 16, fontWeight: 700 }}>Drop an audio file to craft its world</div>
-          <div style={{ fontSize: 12, color: '#9aa7b8' }}>
-            Or search any song on the left · MP3, WAV, OGG, M4A, AAC, FLAC, WebM
-          </div>
-          <input
-            type="file"
-            accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.webm"
-            hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void analysis.uploadFile(f);
-            }}
-          />
-        </label>
-      )}
-
-      {analysis.isAnalyzing && (
-        <div className="loading-banner">{analysis.statusMessage || 'Building World Spec...'}</div>
-      )}
-
-      <TopBar
-        world={analysis.currentWorld}
-        viewMode={viewMode}
-        resolution={analysis.resolution}
-        reducedMotion={reducedMotion}
-        fps={fps}
-        onViewModeChange={handleViewModeChange}
-        onToggleResolution={analysis.toggleResolution}
-        onToggleReducedMotion={handleToggleReducedMotion}
-        onResetCamera={() => engineRef.current?.resetCamera()}
-        onExportPoster={handleExportPoster}
-      />
-
-      <Sidebar
-        open={showSidebar}
-        world={analysis.currentWorld}
-        activeSection={activeSection}
-        artist={analysis.artist}
-        trackTitle={analysis.trackTitle}
-        lyrics={analysis.lyrics}
-        lyricsStatus={analysis.lyricsStatus}
-        geminiConfig={analysis.geminiConfig}
-        generationMode={analysis.generationMode}
-        isAnalyzing={analysis.isAnalyzing}
-        onToggleOpen={setShowSidebar}
-        onGenerationModeChange={analysis.setGenerationMode}
+      {/* Act I — Nocturnal Cinema Landing */}
+      <LandingScreen
+        visible={showLanding}
+        onSelectSong={(song) => void handleSelectSong(song)}
         onUploadFile={(file) => void analysis.uploadFile(file)}
-        onSelectSearchResult={(song) => void handleSelectSearchResult(song)}
-        onSeek={(sec) => player.play(sec)}
-        onArtistChange={analysis.setArtist}
-        onTrackTitleChange={analysis.setTrackTitle}
-        onLyricsChange={analysis.setLyrics}
-        onGeminiConfigChange={analysis.setGeminiConfig}
-        onFetchLyrics={() => void analysis.fetchLyricsManually()}
-        onRegenerateWorld={() => void analysis.regenerateWorld()}
+        onOpenNotes={() => setNotesOpen(true)}
       />
 
-      {hasWorld && (
-        <PlayerBar
-          trackTitle={analysis.trackTitle}
+      {/* Act II — Genesis Loading */}
+      <GenesisLoader
+        visible={showGenesis}
+        trackTitle={analysis.trackTitle}
+        artist={analysis.artist}
+        stage={analysis.pipelineStage}
+        statusMessage={analysis.statusMessage}
+      />
+
+      {/* Act III — Full-Bleed World + Sleek Floating Player */}
+      {showWorld && analysis.currentWorld && (
+        <WorldChrome
+          world={analysis.currentWorld}
+          viewMode={viewMode}
+          resolution={analysis.resolution}
+          reducedMotion={reducedMotion}
           isPlaying={player.isPlaying}
           currentTime={player.currentTime}
           duration={player.duration}
-          viewMode={viewMode}
-          weatherLabel={activeSection ? `Section ${activeSection}` : undefined}
+          activeSection={activeSection}
+          geminiConfig={analysis.geminiConfig}
+          onNewSong={() => {
+            player.stop(0);
+            analysis.resetToLanding();
+          }}
+          onToggleViewMode={handleToggleViewMode}
+          onExportPoster={handleExportPoster}
+          onToggleResolution={analysis.toggleResolution}
+          onToggleReducedMotion={handleToggleReducedMotion}
+          onGeminiConfigChange={analysis.setGeminiConfig}
+          onOpenNotes={() => setNotesOpen(true)}
           onTogglePlay={player.togglePlay}
           onSeek={player.seek}
         />
       )}
+
+      {/* Notes & Attribution Modal */}
+      <NotesModal open={notesOpen} onClose={() => setNotesOpen(false)} />
     </div>
   );
 }

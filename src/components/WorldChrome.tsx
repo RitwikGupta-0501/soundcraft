@@ -1,0 +1,222 @@
+import { useState } from 'react';
+import {
+  Box,
+  Camera,
+  Library,
+  Pause,
+  Play,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import { ViewMode } from '../render/SoundcraftEngine';
+import { GeminiConfig } from '../types';
+import { SectionType } from '../types/worldSpec';
+import { formatSec } from '../utils/format';
+import { BuiltWorld } from '../world/buildWorld';
+
+interface WorldChromeProps {
+  world: BuiltWorld;
+  viewMode: ViewMode;
+  resolution: 161 | 257;
+  reducedMotion: boolean;
+  isPlaying: boolean;
+  currentTime: number;
+  duration: number;
+  activeSection: SectionType | null;
+  geminiConfig: GeminiConfig;
+  onNewSong: () => void;
+  onToggleViewMode: () => void;
+  onExportPoster: () => void;
+  onToggleResolution: () => void;
+  onToggleReducedMotion: () => void;
+  onGeminiConfigChange: (next: GeminiConfig) => void;
+  onOpenNotes: () => void;
+  onTogglePlay: () => void;
+  onSeek: (sec: number) => void;
+}
+
+export function WorldChrome({
+  world,
+  viewMode,
+  resolution,
+  reducedMotion,
+  isPlaying,
+  currentTime,
+  duration,
+  activeSection,
+  geminiConfig,
+  onNewSong,
+  onToggleViewMode,
+  onExportPoster,
+  onToggleResolution,
+  onToggleReducedMotion,
+  onGeminiConfigChange,
+  onOpenNotes,
+  onTogglePlay,
+  onSeek,
+}: WorldChromeProps) {
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const safeDur = Math.max(1, duration || world.spec.duration || 1);
+  const pct = Math.max(0, Math.min(100, (currentTime / safeDur) * 100));
+
+  const timeline = world.spec.timeline.slice(0, 5);
+  const regionNameByType = new Map(world.regions.map((r) => [r.type, r.name]));
+
+  const handleTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+    onSeek(frac * safeDur);
+  };
+
+  return (
+    <>
+      <div className="nc-scrim-top" />
+      <div className="nc-scrim-bottom" />
+
+      {/* Top Floating Overlay: Minimal Song Title + Artist & Quiet Icon Actions */}
+      <header className="nc-world-header">
+        <div className="nc-world-title-block">
+          <h1 className="nc-world-title">{world.spec.title}</h1>
+          {world.spec.artist && <p className="nc-world-artist">{world.spec.artist}</p>}
+        </div>
+
+        <nav className="nc-icon-dock" aria-label="World controls">
+          <button type="button" className="nc-dock-btn" title="New Song" aria-label="New Song" onClick={onNewSong}>
+            <Library size={17} />
+          </button>
+          <button
+            type="button"
+            className="nc-dock-btn"
+            title={viewMode === '2.5d' ? 'Switch to 2D Top-Down' : 'Switch to 3D Diorama'}
+            aria-label="Toggle 2D or 3D view"
+            onClick={onToggleViewMode}
+          >
+            <Box size={17} />
+          </button>
+          <button type="button" className="nc-dock-btn" title="Export Poster" aria-label="Export Poster" onClick={onExportPoster}>
+            <Camera size={17} />
+          </button>
+          <button
+            type="button"
+            className="nc-dock-btn"
+            title="Settings"
+            aria-label="Settings"
+            onClick={() => setSettingsOpen((o) => !o)}
+          >
+            <SlidersHorizontal size={17} />
+          </button>
+        </nav>
+      </header>
+
+      {/* Clean Optional Settings Popover */}
+      {settingsOpen && (
+        <div className="nc-settings-popover">
+          <div className="nc-settings-head">
+            <span>World Settings</span>
+            <button type="button" className="nc-dock-btn" aria-label="Close settings" onClick={() => setSettingsOpen(false)}>
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className="nc-field">
+            <label htmlFor="nc-gemini-key">Optional Gemini API Key</label>
+            <input
+              id="nc-gemini-key"
+              type="password"
+              className="nc-input"
+              placeholder="AIzaSy…"
+              value={geminiConfig.apiKey}
+              onChange={(e) => onGeminiConfigChange({ ...geminiConfig, apiKey: e.target.value })}
+            />
+            <span className="nc-hint">Stored locally in your browser.</span>
+          </div>
+
+          <div className="nc-toggle-row">
+            <span>High Detail Mesh ({resolution}×{resolution})</span>
+            <button type="button" className="nc-link-btn" onClick={onToggleResolution}>
+              {resolution === 257 ? 'Switch Standard' : 'Switch High'}
+            </button>
+          </div>
+
+          <div className="nc-toggle-row">
+            <label htmlFor="nc-reduced-motion">Reduced Motion</label>
+            <input
+              id="nc-reduced-motion"
+              type="checkbox"
+              checked={reducedMotion}
+              onChange={onToggleReducedMotion}
+              style={{ accentColor: 'var(--nc-primary)', cursor: 'pointer' }}
+            />
+          </div>
+
+          <button
+            type="button"
+            className="nc-link-btn"
+            style={{ textAlign: 'left', marginTop: 2 }}
+            onClick={() => {
+              setSettingsOpen(false);
+              onOpenNotes();
+            }}
+          >
+            Notes &amp; Attribution
+          </button>
+        </div>
+      )}
+
+      {/* Sleek Bottom Player Bar with Timeline Section Markers */}
+      <footer className="nc-player-wrap">
+        <div className="nc-player-bar">
+          <button
+            type="button"
+            className="nc-play-btn"
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+            onClick={onTogglePlay}
+          >
+            {isPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" style={{ marginLeft: 2 }} />}
+          </button>
+
+          <div className="nc-timeline-col">
+            <div className="nc-timeline-track" onClick={handleTrackClick}>
+              <div className="nc-timeline-fill" style={{ width: `${pct}%` }} />
+              {timeline.map((seg, idx) => {
+                const pos = Math.max(0, Math.min(100, (seg.start / safeDur) * 100));
+                const isAct = activeSection === seg.type;
+                return (
+                  <span
+                    key={`${seg.type}-${idx}`}
+                    className={`nc-section-dot ${isAct ? 'active' : ''}`}
+                    style={{ left: `${pos}%` }}
+                    title={regionNameByType.get(seg.type) ?? `Section ${seg.type}`}
+                  />
+                );
+              })}
+            </div>
+
+            {timeline.length > 0 && (
+              <div className="nc-section-labels">
+                {timeline.map((seg, idx) => {
+                  const isAct = activeSection === seg.type;
+                  return (
+                    <button
+                      key={`lbl-${seg.type}-${idx}`}
+                      type="button"
+                      className={`nc-section-label-btn ${isAct ? 'active' : ''}`}
+                      onClick={() => onSeek(seg.start)}
+                    >
+                      {regionNameByType.get(seg.type) ?? `Section ${seg.type}`}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <span className="nc-timestamp">
+            {formatSec(currentTime)} / {formatSec(safeDur)}
+          </span>
+        </div>
+      </footer>
+    </>
+  );
+}

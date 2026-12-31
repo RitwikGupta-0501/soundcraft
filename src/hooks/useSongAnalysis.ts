@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { compileWorldSpec } from '../audio/compileSpec';
-import { compileWorldSpecFromLLMOnly } from '../audio/llmOnlySpec';
 import { fetchLyricsFromLRCLIB, parseArtistTitle } from '../audio/lyrics';
+import { PipelineStage } from '../components/GenesisLoader';
 import { GeminiConfig, LyricsLookupStatus, SyncedLyricLine } from '../types';
 import { WorldSpec } from '../types/worldSpec';
 import { buildWorldFromSpec, BuiltWorld } from '../world/buildWorld';
@@ -66,11 +66,10 @@ export function useSongAnalysis({
   const [trackTitle, setTrackTitle] = useState('');
   const [artist, setArtist] = useState('');
   const [lyrics, setLyrics] = useState('');
-  const [syncedLyrics, setSyncedLyrics] = useState<SyncedLyricLine[]>([]);
 
   const [resolution, setResolution] = useState<161 | 257>(161);
-  const [generationMode, setGenerationMode] = useState<'hybrid' | 'llm-only'>('hybrid');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [pipelineStage, setPipelineStage] = useState<PipelineStage>('idle');
   const [statusMessage, setStatusMessage] = useState('');
   const [lyricsStatus, setLyricsStatus] = useState<LyricsLookupStatus>('idle');
   const [currentWorld, setCurrentWorld] = useState<BuiltWorld | null>(null);
@@ -90,112 +89,6 @@ export function useSongAnalysis({
     }
   }, []);
 
-  const compileAndRender = useCallback(
-    async (opts: {
-      buf: AudioBuffer | null;
-      title: string;
-      artist: string;
-      isPreview: boolean;
-      fullDurationSec?: number;
-      lyrics: string;
-      syncedLyrics: SyncedLyricLine[];
-      res: 161 | 257;
-      mode?: 'hybrid' | 'llm-only';
-    }) => {
-      const mode = opts.mode ?? generationMode;
-      let spec: WorldSpec;
-
-      if (mode === 'llm-only') {
-        setStatusMessage('Asking Gemini to design the complete world (LLM Only)...');
-        const res = await compileWorldSpecFromLLMOnly({
-          title: opts.title,
-          artist: opts.artist,
-          durationSec: opts.fullDurationSec ?? opts.buf?.duration ?? 210,
-          lyrics: opts.lyrics,
-          syncedLyrics: opts.syncedLyrics,
-          geminiApiKey: geminiConfig.apiKey,
-          geminiModel: geminiConfig.model,
-        });
-        if (!res.spec) {
-          alert(res.error || 'LLM-Only generation failed.');
-          setStatusMessage('');
-          return;
-        }
-        spec = res.spec;
-      } else {
-        if (!opts.buf) return;
-        setStatusMessage(geminiConfig.apiKey.trim() ? 'Compiling World Spec & directing with Gemini...' : 'Compiling World Spec...');
-        spec = await compileWorldSpec({
-          buffer: opts.buf,
-          title: opts.title,
-          artist: opts.artist,
-          isPreview: opts.isPreview,
-          fullDurationSec: opts.fullDurationSec,
-          lyrics: opts.lyrics,
-          syncedLyrics: opts.syncedLyrics,
-          geminiApiKey: geminiConfig.apiKey,
-          geminiModel: geminiConfig.model,
-        });
-      }
-
-      setStatusMessage(`Building ${opts.res}×${opts.res} terrain...`);
-      const world = await runTerrainBuild(spec, opts.res);
-      setCurrentWorld(world);
-      onWorldReady(world);
-      setStatusMessage('');
-    },
-    [geminiConfig, generationMode, onWorldReady]
-  );
-
-  const generateLLMOnlyWorld = useCallback(
-    async (title: string, knownArtist = '', durationSec?: number) => {
-      const cleanTitle = title.trim();
-      if (!cleanTitle) return;
-      setIsAnalyzing(true);
-      setTrackTitle(cleanTitle);
-      setArtist(knownArtist);
-      setLyrics('');
-      setSyncedLyrics([]);
-      setLyricsStatus('searching');
-      setStatusMessage('Fetching lyrics for Gemini (LLM Only)...');
-      try {
-        const found = await fetchLyricsFromLRCLIB(cleanTitle, knownArtist, durationSec);
-        let lText = '';
-        let lSynced: SyncedLyricLine[] = [];
-        let mTitle = cleanTitle;
-        let mArtist = knownArtist;
-        if (found) {
-          lText = found.plainLyrics;
-          lSynced = found.syncedLyrics;
-          mTitle = found.matchedTitle || cleanTitle;
-          mArtist = found.matchedArtist || knownArtist;
-          setLyrics(lText);
-          setSyncedLyrics(lSynced);
-          setTrackTitle(mTitle);
-          setArtist(mArtist);
-          setLyricsStatus('found');
-        } else {
-          setLyricsStatus('not-found');
-        }
-        await compileAndRender({
-          buf: lastBufferRef.current,
-          title: mTitle,
-          artist: mArtist,
-          isPreview: false,
-          fullDurationSec: durationSec ?? lastPreviewRef.current.fullDurationSec ?? lastBufferRef.current?.duration,
-          lyrics: lText,
-          syncedLyrics: lSynced,
-          res: resolution,
-          mode: 'llm-only',
-        });
-      } finally {
-        setIsAnalyzing(false);
-        setStatusMessage('');
-      }
-    },
-    [compileAndRender, resolution]
-  );
-
   const loadAudioBuffer = useCallback(
     async (buf: AudioBuffer, title: string, knownArtist = '', fullDurationSec?: number) => {
       const isPreview = Boolean(fullDurationSec && fullDurationSec > buf.duration + 10);
@@ -203,12 +96,12 @@ export function useSongAnalysis({
       lastPreviewRef.current = { isPreview, fullDurationSec };
 
       setIsAnalyzing(true);
+      setPipelineStage('listening');
       setTrackTitle(title);
       setArtist(knownArtist);
       setLyrics('');
-      setSyncedLyrics([]);
       setLyricsStatus('searching');
-      setStatusMessage('Fetching lyrics & analyzing audio...');
+      setStatusMessage('Listening to the song and mapping its harmonic signature…');
 
       try {
         onBufferReady(buf);
@@ -224,7 +117,6 @@ export function useSongAnalysis({
           mTitle = found.matchedTitle || title;
           mArtist = found.matchedArtist || knownArtist;
           setLyrics(lText);
-          setSyncedLyrics(lSynced);
           setTrackTitle(mTitle);
           setArtist(mArtist);
           setLyricsStatus('found');
@@ -232,22 +124,37 @@ export function useSongAnalysis({
           setLyricsStatus('not-found');
         }
 
-        await compileAndRender({
-          buf,
+        setPipelineStage('reading');
+        setStatusMessage(
+          geminiConfig.apiKey.trim()
+            ? 'Translating lyrics, mood, and musical arc into a world blueprint…'
+            : 'Shaping biome and atmosphere from audio features…'
+        );
+
+        const spec = await compileWorldSpec({
+          buffer: buf,
           title: mTitle,
           artist: mArtist,
           isPreview,
           fullDurationSec,
           lyrics: lText,
           syncedLyrics: lSynced,
-          res: resolution,
+          geminiApiKey: geminiConfig.apiKey,
+          geminiModel: geminiConfig.model,
         });
+
+        setPipelineStage('sculpting');
+        setStatusMessage('Raising ridges, carving coastlines, and lighting the sky…');
+        const world = await runTerrainBuild(spec, resolution);
+        setCurrentWorld(world);
+        onWorldReady(world);
+        setPipelineStage('done');
       } finally {
         setIsAnalyzing(false);
         setStatusMessage('');
       }
     },
-    [compileAndRender, onBufferReady, resolution]
+    [geminiConfig, onBufferReady, resolution]
   );
 
   const uploadFile = useCallback(
@@ -255,57 +162,20 @@ export function useSongAnalysis({
       const parsed = parseArtistTitle(file.name);
       const displayTitle = parsed.title || file.name.replace(/\.[^.]+$/, '');
       setIsAnalyzing(true);
+      setPipelineStage('listening');
+      setTrackTitle(displayTitle);
+      setArtist(parsed.artist);
       try {
         const buf = await decodeAudioFile(file);
         await loadAudioBuffer(buf, displayTitle, parsed.artist);
       } catch {
         setIsAnalyzing(false);
+        setPipelineStage('idle');
         setTrackTitle('');
         alert('Could not decode that audio file. Try MP3, WAV, OGG, M4A, AAC, FLAC, or WebM.');
       }
     },
     [decodeAudioFile, loadAudioBuffer]
-  );
-
-  const fetchLyricsManually = useCallback(async () => {
-    if (!trackTitle.trim()) return;
-    setLyricsStatus('searching');
-    const found = await fetchLyricsFromLRCLIB(trackTitle, artist, lastPreviewRef.current.fullDurationSec ?? lastBufferRef.current?.duration);
-    if (!found) {
-      setLyricsStatus('not-found');
-      return;
-    }
-    setLyrics(found.plainLyrics);
-    setSyncedLyrics(found.syncedLyrics);
-    if (found.matchedArtist) setArtist(found.matchedArtist);
-    if (found.matchedTitle) setTrackTitle(found.matchedTitle);
-    setLyricsStatus('found');
-  }, [artist, trackTitle]);
-
-  const regenerateWorld = useCallback(
-    async (overrideRes?: 161 | 257) => {
-      const buf = lastBufferRef.current;
-      if (generationMode === 'hybrid' && !buf) return;
-      if (generationMode === 'llm-only' && !trackTitle.trim()) return;
-      const targetRes = overrideRes ?? resolution;
-      setIsAnalyzing(true);
-      try {
-        await compileAndRender({
-          buf,
-          title: trackTitle,
-          artist,
-          isPreview: lastPreviewRef.current.isPreview,
-          fullDurationSec: lastPreviewRef.current.fullDurationSec,
-          lyrics,
-          syncedLyrics,
-          res: targetRes,
-          mode: generationMode,
-        });
-      } finally {
-        setIsAnalyzing(false);
-      }
-    },
-    [artist, compileAndRender, generationMode, lyrics, resolution, syncedLyrics, trackTitle]
   );
 
   const toggleResolution = useCallback(() => {
@@ -319,27 +189,26 @@ export function useSongAnalysis({
     }
   }, [currentWorld, onWorldReady, resolution]);
 
+  const resetToLanding = useCallback(() => {
+    setPipelineStage('idle');
+    setStatusMessage('');
+  }, []);
+
   return {
     trackTitle,
-    setTrackTitle,
     artist,
-    setArtist,
     lyrics,
-    setLyrics,
     resolution,
     toggleResolution,
-    generationMode,
-    setGenerationMode,
     isAnalyzing,
+    pipelineStage,
     statusMessage,
     lyricsStatus,
     geminiConfig,
     setGeminiConfig,
     currentWorld,
     loadAudioBuffer,
-    generateLLMOnlyWorld,
     uploadFile,
-    fetchLyricsManually,
-    regenerateWorld,
+    resetToLanding,
   };
 }
