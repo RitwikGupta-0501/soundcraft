@@ -77,7 +77,7 @@ export function useSongAnalysis({
 
   const [geminiConfig, setGeminiConfigState] = useState<GeminiConfig>(() => ({
     provider: (loadStored(LLM_PROVIDER_STORAGE, 'gemini') as 'gemini' | 'openai' | 'openrouter') || 'gemini',
-    apiKey: loadStored(GEMINI_KEY_STORAGE, import.meta.env.VITE_GEMINI_API_KEY ?? ''),
+    apiKey: loadStored(GEMINI_KEY_STORAGE, ''),
     model: loadStored(GEMINI_MODEL_STORAGE, 'gemini-3.5-flash-lite'),
   }));
 

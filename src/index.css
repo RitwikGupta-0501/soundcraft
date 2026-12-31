@@ -858,3 +858,106 @@ html, body, #root {
   .nc-footer { flex-direction: column; align-items: flex-start; gap: 8px; }
   .nc-brand-sub { display: none; }
 }
+
+/* ==================== MICRO-INTERACTIONS ==================== */
+@keyframes ncPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.nc-settings-popover,
+.nc-suggestions,
+.nc-modal-card {
+  animation: ncPopIn 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.nc-search-submit,
+.nc-upload-btn,
+.nc-dock-btn,
+.nc-play-btn {
+  transition: transform 180ms cubic-bezier(0.175, 0.885, 0.32, 1.275), background 180ms ease, color 180ms ease, border-color 180ms ease;
+}
+
+.nc-search-submit:active,
+.nc-upload-btn:active,
+.nc-dock-btn:active,
+.nc-play-btn:active {
+  transform: scale(0.92);
+}
+
+.nc-upload-btn:hover {
+  transform: translateY(-1px);
+}
+
+.nc-dock-btn:hover {
+  transform: translateY(-1px);
+}
+
+.nc-suggestion-item {
+  transition: background 150ms ease, transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.nc-suggestion-item:hover {
+  transform: translateX(3px);
+}
+
+.nc-timeline-track {
+  transition: height 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.nc-timeline-track:hover {
+  height: 8px;
+}
+
+.nc-section-dot:hover {
+  transform: translate(-50%, -50%) scale(1.45);
+  background: var(--nc-primary);
+  opacity: 1;
+}
+
+/* ==================== STYLED NOCTURNAL CINEMA TOOLTIPS ==================== */
+[data-tooltip] {
+  position: relative;
+}
+
+[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 9px);
+  transform: translate(-50%, -4px);
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(24, 20, 14, 0.96);
+  border: 1px solid rgba(255, 198, 101, 0.28);
+  color: var(--nc-cream);
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(12px);
+  transition: opacity 160ms ease, transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  z-index: 40;
+}
+
+[data-tooltip][data-tooltip-pos='top']::after {
+  top: auto;
+  bottom: calc(100% + 10px);
+  transform: translate(-50%, 4px);
+}
+
+[data-tooltip]:hover::after,
+[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}

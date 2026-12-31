@@ -123,25 +123,25 @@ export function WorldChrome({
         </div>
 
         <nav className="nc-icon-dock" aria-label="World controls">
-          <button type="button" className="nc-dock-btn" title="New Song" aria-label="New Song" onClick={onNewSong}>
+          <button type="button" className="nc-dock-btn" data-tooltip="New Song" aria-label="New Song" onClick={onNewSong}>
             <Library size={17} />
           </button>
           <button
             type="button"
             className="nc-dock-btn"
-            title={viewMode === '2.5d' ? 'Switch to 2D Top-Down' : 'Switch to 3D Diorama'}
+            data-tooltip={viewMode === '2.5d' ? '2D Top-Down' : '3D Diorama'}
             aria-label="Toggle 2D or 3D view"
             onClick={onToggleViewMode}
           >
             <Box size={17} />
           </button>
-          <button type="button" className="nc-dock-btn" title="Export Poster" aria-label="Export Poster" onClick={onExportPoster}>
+          <button type="button" className="nc-dock-btn" data-tooltip="Export Poster" aria-label="Export Poster" onClick={onExportPoster}>
             <Camera size={17} />
           </button>
           <button
             type="button"
             className="nc-dock-btn"
-            title="Settings"
+            data-tooltip="Settings"
             aria-label="Settings"
             onClick={() => setSettingsOpen((o) => !o)}
           >
@@ -273,7 +273,8 @@ export function WorldChrome({
                     key={`${seg.type}-${idx}`}
                     className={`nc-section-dot ${isAct ? 'active' : ''}`}
                     style={{ left: `${pos}%` }}
-                    title={regionNameByType.get(seg.type) ?? `Section ${seg.type}`}
+                    data-tooltip={regionNameByType.get(seg.type) ?? `Section ${seg.type}`}
+                    data-tooltip-pos="top"
                   />
                 );
               })}
