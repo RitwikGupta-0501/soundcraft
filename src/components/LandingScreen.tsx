@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Music, Search, Upload, X } from 'lucide-react';
+import { ArrowRight, Heart, Music, Search, Upload, X } from 'lucide-react';
 import { SongSearchResult, searchSongsITunes } from '../audio/itunes';
 import { SoundcraftLogo } from './SoundcraftLogo';
 
@@ -177,9 +177,23 @@ export function LandingScreen({
         <p>
           Search returns a 30-second preview; for the best full-song experience, upload your own audio file (processed locally in the browser).
         </p>
-        <button type="button" className="nc-link-btn" onClick={onOpenNotes}>
-          Notes &amp; Attribution
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexShrink: 0, flexWrap: 'wrap' }}>
+          <a
+            href="https://ritwikgupta.pages.dev"
+            target="_blank"
+            rel="noreferrer"
+            className="nc-link-btn"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'none' }}
+          >
+            <span>Made with</span>
+            <Heart size={11} fill="var(--nc-primary)" color="var(--nc-primary)" aria-hidden="true" />
+            <span>By Ritwik Gupta</span>
+          </a>
+          <span style={{ opacity: 0.35 }} aria-hidden="true">·</span>
+          <button type="button" className="nc-link-btn" onClick={onOpenNotes}>
+            Notes &amp; Attribution
+          </button>
+        </div>
       </footer>
     </div>
   );
@@ -210,8 +224,21 @@ export function NotesModal({ open, onClose }: NotesModalProps) {
         <p>• Synchronized lyrics &amp; poetic context retrieved via LRCLIB.</p>
         <p>• Uploaded audio files never leave your device—all acoustic analysis runs locally in your browser.</p>
         <p style={{ fontSize: 12, opacity: 0.72 }}>
-          • If you add an optional Gemini API key in Settings, only song metadata and lyrics are sent directly to Google’s API.
+          • If you add an optional API key in Settings, only song metadata and lyrics are sent directly from your browser to that provider.
         </p>
+        <div style={{ borderTop: '1px solid var(--nc-outline-variant)', paddingTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
+          <a
+            href="https://ritwikgupta.pages.dev"
+            target="_blank"
+            rel="noreferrer"
+            className="nc-link-btn"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'none' }}
+          >
+            <span>Made with</span>
+            <Heart size={11} fill="var(--nc-primary)" color="var(--nc-primary)" aria-hidden="true" />
+            <span>By Ritwik Gupta</span>
+          </a>
+        </div>
       </div>
     </div>
   );
