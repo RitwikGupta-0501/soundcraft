@@ -16,6 +16,8 @@ uniform float u_dotScale;
 uniform float u_dispersion;
 uniform float u_bevel;
 uniform float u_intensity;
+uniform float u_expand;
+uniform float u_baseSize;
 uniform vec2 u_pointer;
 
 const float TAU = 6.28318530718;
@@ -23,21 +25,22 @@ const float INV_SQRT2 = 0.70710678118;
 
 void main() {
   vec2 uv = gl_FragCoord.xy / u_resolution.xy;
-  vec2 p = (uv - 0.5) * 2.0;
+  float aspect = u_resolution.x / max(1.0, u_resolution.y);
+  vec2 pScreen = (uv - 0.5) * 2.0;
+  pScreen.x *= aspect;
 
-  if (u_resolution.x > u_resolution.y) {
-    p.x *= u_resolution.x / u_resolution.y;
-  } else {
-    p.y *= u_resolution.y / u_resolution.x;
-  }
+  // Base centered squircle size in screen-height units, morphing cleanly to full viewport bounds
+  float minDim = min(u_resolution.x, u_resolution.y);
+  float baseHalf = (u_baseSize / max(1.0, minDim)) * (u_resolution.y / max(1.0, minDim));
+  vec2 targetHalf = vec2(aspect, 1.0) * 1.08;
+  vec2 boxHalf = mix(vec2(baseHalf * 0.92), targetHalf, u_expand);
+  float cornerRadius = mix(baseHalf * 0.27, 0.0, pow(u_expand, 0.85));
 
-  // Exact pillowed CRT squircle SDF
-  vec2 boxHalf = vec2(0.92);
-  float cornerRadius = 0.27;
-  vec2 q = abs(p) - boxHalf + cornerRadius;
+  vec2 p = pScreen / max(0.001, mix(baseHalf, 1.0, u_expand));
+  vec2 q = abs(pScreen) - boxHalf + cornerRadius;
   float d = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - cornerRadius;
 
-  float px = 2.0 / min(u_resolution.x, u_resolution.y);
+  float px = 2.0 / max(1.0, minDim);
   float shapeMask = 1.0 - smoothstep(-px * 1.25, px * 1.25, d);
 
   if (shapeMask <= 0.0001) {
@@ -48,8 +51,9 @@ void main() {
   // Smooth C-infinity continuous-curvature outward bevel normal
   vec2 gradD = normalize(sign(p) * pow(abs(p) + 0.0001, vec2(3.0)));
   float edgeDist = max(-d, 0.0);
-  float vignette = smoothstep(0.0, 0.095, edgeDist) * shapeMask;
-  float bevelZone = 1.0 - smoothstep(0.0, 0.30, edgeDist);
+  float edgeNorm = max(0.001, mix(baseHalf, 1.0, u_expand));
+  float vignette = smoothstep(0.0, 0.095 * edgeNorm, edgeDist) * shapeMask;
+  float bevelZone = 1.0 - smoothstep(0.0, 0.30 * edgeNorm, edgeDist);
   float bevelPull = pow(bevelZone, 2.1) * 0.42 * u_bevel;
 
   float tau = TAU * fract(u_time / 5.0);
@@ -125,6 +129,7 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
 
 interface HalftoneGlassSquircleProps {
   size?: number;
+  expand?: number;
   speed?: number;
   dotScale?: number;
   dispersion?: number;
@@ -135,6 +140,7 @@ interface HalftoneGlassSquircleProps {
 
 export function HalftoneGlassSquircle({
   size = 248,
+  expand = 0,
   speed = 1,
   dotScale = 40,
   dispersion = 1,
@@ -145,6 +151,8 @@ export function HalftoneGlassSquircle({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const targetPtr = useRef({ x: 0, y: 0 });
   const curPtr = useRef({ x: 0, y: 0 });
+  const expandRef = useRef(expand);
+  expandRef.current = expand;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -188,12 +196,23 @@ export function HalftoneGlassSquircle({
     const dispLoc = gl.getUniformLocation(program, 'u_dispersion');
     const bevelLoc = gl.getUniformLocation(program, 'u_bevel');
     const intensityLoc = gl.getUniformLocation(program, 'u_intensity');
+    const expandLoc = gl.getUniformLocation(program, 'u_expand');
+    const baseSizeLoc = gl.getUniformLocation(program, 'u_baseSize');
     const ptrLoc = gl.getUniformLocation(program, 'u_pointer');
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const pxSize = Math.round(size * dpr);
-    canvas.width = pxSize;
-    canvas.height = pxSize;
+    const syncSize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = canvas.getBoundingClientRect();
+      const w = Math.max(1, Math.round(rect.width * dpr));
+      const h = Math.max(1, Math.round(rect.height * dpr));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+    };
+    syncSize();
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(canvas);
 
     let elapsed = 0;
     let last = performance.now();
@@ -207,6 +226,7 @@ export function HalftoneGlassSquircle({
       curPtr.current.x += (targetPtr.current.x - curPtr.current.x) * 0.08;
       curPtr.current.y += (targetPtr.current.y - curPtr.current.y) * 0.08;
 
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -220,6 +240,8 @@ export function HalftoneGlassSquircle({
       gl.uniform1f(dispLoc, dispersion);
       gl.uniform1f(bevelLoc, bevel);
       gl.uniform1f(intensityLoc, intensity);
+      gl.uniform1f(expandLoc, Math.max(0, Math.min(1, expandRef.current)));
+      gl.uniform1f(baseSizeLoc, size * dpr);
       gl.uniform2f(ptrLoc, curPtr.current.x, curPtr.current.y);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
       rafId = requestAnimationFrame(draw);
@@ -228,6 +250,7 @@ export function HalftoneGlassSquircle({
     draw(performance.now());
     return () => {
       cancelAnimationFrame(rafId);
+      ro.disconnect();
       gl.deleteBuffer(buffer);
       gl.deleteProgram(program);
       gl.deleteShader(vs);
@@ -250,11 +273,14 @@ export function HalftoneGlassSquircle({
         targetPtr.current = { x: 0, y: 0 };
       }}
       style={{
-        width: size,
-        height: size,
+        position: 'fixed',
+        inset: 0,
+        width: '100vw',
+        height: '100vh',
         display: 'block',
         filter: 'drop-shadow(0 24px 48px rgba(0, 0, 0, 0.55))',
         transformOrigin: 'center center',
+        pointerEvents: 'none',
         ...style,
       }}
     />

@@ -1,4 +1,4 @@
-import { AudioLines, Music } from 'lucide-react';
+import { AudioLines } from 'lucide-react';
 import { HalftoneGlassSquircle } from './HalftoneGlassSquircle';
 
 export type PipelineStage = 'idle' | 'listening' | 'reading' | 'sculpting' | 'done';
@@ -6,7 +6,7 @@ export type PipelineStage = 'idle' | 'listening' | 'reading' | 'sculpting' | 'do
 interface GenesisLoaderProps {
   visible: boolean;
   draining: boolean;
-  /** 0..1 two-beat reveal: 0..0.58 rushes through the glass aperture, 0.56..1 fades the world in */
+  /** 0..1 two-beat reveal: 0..0.58 morphs glass to viewport & zooms through, 0.56..1 fades the world in */
   drainProgress: number;
   trackTitle: string;
   artist: string;
@@ -33,11 +33,11 @@ export function GenesisLoader({
 }: GenesisLoaderProps) {
   const info = STAGE_PROGRESS[stage];
 
-  // Phase 1 (0 -> 0.58): camera rushes through the expanding HalftoneGlassSquircle aperture
+  // Phase 1 (0 -> 0.58): squircle smoothly morphs to viewport aspect/bounds and zooms past camera
   const passP = draining ? Math.min(1, drainProgress / 0.58) : 0;
-  const passEase = 1 - Math.pow(1 - passP, 2.8);
-  const squircleScale = 1 + passEase * 3.1;
-  const squircleOpacity = Math.max(0, 1 - Math.pow(passP, 1.5) * 1.12);
+  const expandEase = 1 - Math.pow(1 - passP, 2.6);
+  const glassZoom = 1 + Math.pow(passP, 1.8) * 0.48;
+  const squircleOpacity = Math.max(0, 1 - Math.pow(Math.max(0, (passP - 0.35) / 0.65), 1.4));
   const textOpacity = Math.max(0, 1 - passP * 2.8);
 
   return (
@@ -47,7 +47,20 @@ export function GenesisLoader({
         pointerEvents: visible && !draining ? 'auto' : 'none',
       }}
     >
-      <header className="nc-brand-bar" style={{ opacity: textOpacity }}>
+      {/* Full-viewport WebGL glass squircle -> morphs cleanly into exact window dimensions */}
+      {visible && (
+        <HalftoneGlassSquircle
+          size={248}
+          expand={expandEase}
+          style={{
+            transform: `scale(${glassZoom.toFixed(3)})`,
+            opacity: squircleOpacity,
+            zIndex: 4,
+          }}
+        />
+      )}
+
+      <header className="nc-brand-bar" style={{ opacity: textOpacity, zIndex: 12 }}>
         <div className="nc-brand">
           <AudioLines size={16} color="var(--nc-primary)" />
           <span>Soundcraft</span>
@@ -57,40 +70,49 @@ export function GenesisLoader({
         </span>
       </header>
 
-      {/* Exact original WebGL HalftoneGlassSquircle opening like a camera aperture */}
-      <main className="nc-genesis-center" style={{ gap: 14 }}>
-        <HalftoneGlassSquircle
-          size={248}
-          style={{
-            transform: `scale(${squircleScale.toFixed(3)})`,
-            opacity: squircleOpacity,
-          }}
-        />
-        <div style={{ opacity: textOpacity, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-          <span className="nc-genesis-eyebrow">{info.label}</span>
-          <h2 className="nc-genesis-title" style={{ fontSize: 'clamp(24px, 3vw, 34px)' }}>
-            {trackTitle || 'Untitled Track'}
-          </h2>
-          {artist && <p className="nc-genesis-artist">{artist}</p>}
-        </div>
+      {/* Positioned cleanly below the centered squircle */}
+      <main
+        className="nc-genesis-center"
+        style={{
+          justifyContent: 'flex-end',
+          paddingBottom: 112,
+          gap: 6,
+          opacity: textOpacity,
+          zIndex: 12,
+        }}
+      >
+        <h2 className="nc-genesis-title" style={{ fontSize: 'clamp(22px, 2.6vw, 30px)' }}>
+          {trackTitle || 'Untitled Track'}
+        </h2>
+        {artist && <p className="nc-genesis-artist">{artist}</p>}
       </main>
 
-      {/* Morphed bottom capsule synced to pipeline progress */}
+      {/* Minimal loading pill — ONLY loading text & progress line (no play button / % yet!) */}
       {visible && !draining && (
-        <div className="nc-player-wrap">
-          <div className="nc-player-bar loading nc-morph-from-center">
-            <div className="nc-play-btn" style={{ cursor: 'default', opacity: 0.92 }}>
-              <Music size={17} />
+        <div className="nc-player-wrap" style={{ zIndex: 16 }}>
+          <div
+            className="nc-player-bar loading nc-morph-from-center"
+            style={{
+              padding: '14px 28px',
+              justifyContent: 'center',
+              flexDirection: 'column',
+              gap: 10,
+              maxWidth: 520,
+            }}
+          >
+            <span
+              style={{
+                fontSize: 13,
+                color: 'var(--nc-cream)',
+                letterSpacing: '0.03em',
+                textAlign: 'center',
+              }}
+            >
+              {statusMessage || info.label}
+            </span>
+            <div className="nc-timeline-track nc-loading-shimmer" style={{ height: 3 }}>
+              <div className="nc-timeline-fill" style={{ width: `${info.pct}%` }} />
             </div>
-            <div className="nc-timeline-col">
-              <div className="nc-timeline-track nc-loading-shimmer">
-                <div className="nc-timeline-fill" style={{ width: `${info.pct}%` }} />
-              </div>
-              <div className="nc-section-labels">
-                <span style={{ color: 'var(--nc-cream)' }}>{statusMessage || info.label}</span>
-              </div>
-            </div>
-            <span className="nc-timestamp">{info.pct}%</span>
           </div>
         </div>
       )}

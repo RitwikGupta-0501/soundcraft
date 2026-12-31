@@ -250,9 +250,9 @@ export function WorldChrome({
         </div>
       )}
 
-      {/* Sleek Bottom Player Bar with Timeline Section Markers */}
+      {/* Sleek Bottom Player Bar — morphs in cleanly from Act II loading pill */}
       <footer className="nc-player-wrap">
-        <div className="nc-player-bar">
+        <div className="nc-player-bar nc-player-reveal">
           <button
             type="button"
             className="nc-play-btn"

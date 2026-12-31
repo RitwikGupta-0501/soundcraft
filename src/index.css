@@ -961,3 +961,21 @@ html, body, #root {
   opacity: 1;
   transform: translate(-50%, 0);
 }
+
+/* Act III Player Bar morph-in from Act II minimal loading pill */
+@keyframes ncPlayerExpand {
+  from {
+    max-width: 520px;
+    opacity: 0.72;
+    transform: scaleY(0.92);
+  }
+  to {
+    max-width: 760px;
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+.nc-player-reveal {
+  animation: ncPlayerExpand 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
