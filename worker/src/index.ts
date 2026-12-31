@@ -32,11 +32,27 @@ function getAllowedOrigins(env: Env): string[] {
     .filter(Boolean);
 }
 
+function isOriginAllowed(origin: string, allowed: string[]): boolean {
+  if (allowed.length === 0) return true;
+  for (const pattern of allowed) {
+    if (pattern === origin) return true;
+    // Support exact subdomain wildcards like "https://*.pages.dev"
+    if (pattern.includes('*.')) {
+      const [scheme, rest] = pattern.split('://');
+      const suffix = rest?.replace(/^\*\./, '');
+      if (scheme && suffix && origin.startsWith(`${scheme}://`)) {
+        const host = origin.slice(scheme.length + 3);
+        if (host.endsWith(`.${suffix}`) && !host.includes('/')) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 function corsHeaders(origin: string | null, allowed: string[]): HeadersInit {
-  const allowOrigin =
-    origin && (allowed.length === 0 || allowed.includes(origin))
-      ? origin
-      : allowed[0] || '';
+  const allowOrigin = origin && isOriginAllowed(origin, allowed) ? origin : allowed[0] || '';
   return {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
@@ -91,7 +107,7 @@ export default {
       return jsonResp({ error: 'Method not allowed' }, 405, cors);
     }
 
-    if (allowed.length > 0 && origin && !allowed.includes(origin)) {
+    if (allowed.length > 0 && origin && !isOriginAllowed(origin, allowed)) {
       return jsonResp({ error: 'Origin not allowed' }, 403, cors);
     }
 

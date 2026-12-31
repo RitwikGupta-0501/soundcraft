@@ -3,8 +3,8 @@ main = "src/index.ts"
 compatibility_date = "2025-01-01"
 
 [vars]
-# Comma-separated list of allowed frontend origins (update with your production URL before deploy)
-ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
+# Comma-separated allowed frontend origins (supports exact origin or https://*.domain wildcards)
+ALLOWED_ORIGINS = "https://*.pages.dev,http://localhost:5173,http://127.0.0.1:5173"
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 # Store secrets via Wrangler CLI (never commit keys to this file!):
