@@ -60,10 +60,10 @@ export function GenesisLoader({
         <div className="nc-genesis-rule" />
       </main>
 
-      {/* Anchored bottom pill — fades in calmly after Act I finishes exiting */}
+      {/* Search bar glides smoothly down from center into the bottom loading pill */}
       {visible && !draining && (
-        <div className="nc-player-wrap nc-fade-pill">
-          <div className="nc-player-bar loading nc-loading-pill">
+        <div className="nc-player-wrap">
+          <div className="nc-player-bar loading nc-loading-pill nc-search-glide-pill">
             <span className="nc-loading-text">{label}</span>
           </div>
         </div>
