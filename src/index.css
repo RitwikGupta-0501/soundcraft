@@ -831,6 +831,35 @@ html, body, #root {
   max-width: 100%;
 }
 
+@media (max-width: 720px) and (orientation: portrait) {
+  .nc-world-header {
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: calc(max(20px, env(safe-area-inset-bottom, 20px)) + 64px);
+    justify-content: center;
+  }
+  .nc-persistent-title.docked {
+    left: 16px;
+    right: 16px;
+    top: max(18px, env(safe-area-inset-top, 18px));
+    max-width: none;
+    align-items: center;
+    text-align: center;
+  }
+  .nc-persistent-title.docked h1 {
+    font-size: 22px;
+    white-space: normal;
+  }
+  .nc-settings-popover {
+    right: 16px;
+    left: 16px;
+    top: auto;
+    bottom: calc(max(20px, env(safe-area-inset-bottom, 20px)) + 122px);
+    width: auto;
+  }
+}
+
 @media (max-width: 720px) {
   .nc-screen {
     padding: 18px 16px max(18px, env(safe-area-inset-bottom, 18px));
@@ -860,13 +889,6 @@ html, body, #root {
     width: 36px;
     height: 36px;
   }
-  .nc-world-header {
-    left: 0;
-    right: 0;
-    top: auto;
-    bottom: calc(max(20px, env(safe-area-inset-bottom, 20px)) + 64px);
-    justify-content: center;
-  }
   .nc-icon-dock {
     gap: 4px;
     padding: 5px;
@@ -874,18 +896,6 @@ html, body, #root {
   .nc-dock-btn {
     width: 36px;
     height: 36px;
-  }
-  .nc-persistent-title.docked {
-    left: 16px;
-    right: 16px;
-    top: max(18px, env(safe-area-inset-top, 18px));
-    max-width: none;
-    align-items: center;
-    text-align: center;
-  }
-  .nc-persistent-title.docked h1 {
-    font-size: 22px;
-    white-space: normal;
   }
   .nc-player-bar {
     gap: 12px;
@@ -897,13 +907,6 @@ html, body, #root {
   }
   .nc-timestamp {
     font-size: 11px;
-  }
-  .nc-settings-popover {
-    right: 16px;
-    left: 16px;
-    top: auto;
-    bottom: calc(max(20px, env(safe-area-inset-bottom, 20px)) + 122px);
-    width: auto;
   }
   .nc-footer {
     flex-direction: column;

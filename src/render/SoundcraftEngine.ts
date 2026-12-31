@@ -137,6 +137,9 @@ export class SoundcraftEngine {
     this.scene.fog = new THREE.FogExp2('#1a2234', 0.004);
 
     const aspect = this.width / this.height;
+    const isPortraitMobile = aspect < 0.9;
+    this.targetZoom = isPortraitMobile ? Math.max(0.38, Math.min(0.85, aspect * 0.98)) : 1.05;
+    this.currentZoom = this.targetZoom;
     this.camera = new THREE.OrthographicCamera(
       (-this.frustumSize * aspect) / 2,
       (this.frustumSize * aspect) / 2,
@@ -210,9 +213,22 @@ export class SoundcraftEngine {
     this.isDragging = false;
   };
 
+  private getZoomBounds(): { min: number; max: number; defaultZoom: number } {
+    const aspect = this.width / Math.max(1, this.height);
+    if (aspect < 0.9) {
+      return {
+        min: 0.34,
+        max: 2.6,
+        defaultZoom: Math.max(0.38, Math.min(0.85, aspect * 0.98)),
+      };
+    }
+    return { min: 0.55, max: 3.0, defaultZoom: 1.05 };
+  }
+
   private onWheel = (e: WheelEvent): void => {
     e.preventDefault();
-    this.targetZoom = Math.max(0.55, Math.min(3.0, this.targetZoom * (e.deltaY > 0 ? 0.92 : 1.08)));
+    const { min, max } = this.getZoomBounds();
+    this.targetZoom = Math.max(min, Math.min(max, this.targetZoom * (e.deltaY > 0 ? 0.92 : 1.08)));
   };
 
   private onResize = (): void => {
@@ -224,6 +240,8 @@ export class SoundcraftEngine {
     this.camera.right = (this.frustumSize * aspect) / 2;
     this.camera.top = this.frustumSize / 2;
     this.camera.bottom = -this.frustumSize / 2;
+    const { min, max } = this.getZoomBounds();
+    this.targetZoom = Math.max(min, Math.min(max, this.targetZoom));
     this.camera.updateProjectionMatrix();
   };
 
