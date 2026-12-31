@@ -217,10 +217,10 @@ html, body, #root {
   opacity: 1;
 }
 
-/* Act I Focal Stage */
+/* Act I Focal Stage — z-index above footer so search dropdown never slips behind footer text */
 .nc-landing-main {
   position: relative;
-  z-index: 5;
+  z-index: 20;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -344,7 +344,7 @@ html, body, #root {
   backdrop-filter: blur(22px);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.62);
   text-align: left;
-  max-height: 290px;
+  max-height: min(290px, 38vh);
   overflow-y: auto;
   z-index: 30;
 }
